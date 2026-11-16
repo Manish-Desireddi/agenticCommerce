@@ -1,0 +1,8 @@
+{
+  "$schema": "https://fallow.tools/schema.json",
+  "rules": {
+    "complexity-cyclomatic": "warn",
+    "complexity-cognitive": "warn",
+    "complexity-crap": "warn"
+  }
+}

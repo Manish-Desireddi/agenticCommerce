@@ -1,0 +1,16 @@
+{
+  "short_name": "Agentic CommerceAI",
+  "name": "Agentic Commerce Agentic Autonomous Commerce",
+  "icons": [
+    {
+      "src": "/icon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml"
+    }
+  ],
+  "start_url": "/",
+  "background_color": "#0A0A0A",
+  "theme_color": "#0052FF",
+  "display": "standalone",
+  "orientation": "portrait"
+}

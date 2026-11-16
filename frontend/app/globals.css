@@ -1,0 +1,441 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  html {
+    font-size: clamp(0.875rem, 0.75rem + 0.5vw, 1.125rem);
+    font-kerning: normal;
+    font-feature-settings: "kern" 1, "liga" 1, "calt" 1;
+  }
+  html, body {
+    overflow-x: clip;
+    max-width: 100vw;
+    min-height: 100dvh;
+  }
+  h1, h2, h3, h4 {
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+    line-height: 1.2;
+  }
+  p {
+    text-wrap: pretty;
+    orphans: 2;
+    widows: 2;
+    line-height: 1.65;
+  }
+
+  /* Mouse-click focus ring eradication & accessible keyboard navigation */
+  *:focus:not(:focus-visible) {
+    outline: none !important;
+    box-shadow: none !important;
+  }
+  *:focus-visible {
+    outline: none;
+  }
+  input:focus, textarea:focus, select:focus {
+    outline: none !important;
+  }
+}
+
+/* ─── Blade Design Token Foundation ─── */
+:root {
+  /* Primary Palette */
+  --blade-primary-dark: #0035A8;
+  --blade-primary-accent: #0052FF;
+  --blade-primary-accent-hover: #0043D1;
+  --blade-primary-subtle: #1E1E1E;
+
+  /* Canvas / Surface */
+  --blade-canvas-bg: #0A0A0A;
+  --blade-canvas-surface: #141414;
+  --blade-canvas-elevated: #1E1E1E;
+  --blade-canvas-border: #27272A;
+  --blade-canvas-border-hover: #3F3F46;
+
+  /* Text */
+  --blade-text-primary: #FAFAFA;
+  --blade-text-secondary: #A1A1AA;
+  --blade-text-muted: #71717A;
+  --blade-text-subtle: #52525B;
+
+  /* Feedback */
+  --blade-error: #DC2626;
+  --blade-error-dark: #B91C1C;
+  --blade-error-subtle: #262626;
+  --blade-success: #059669;
+  --blade-success-dark: #047857;
+  --blade-success-subtle: #262626;
+  --blade-warning: #D97706;
+  --blade-warning-dark: #B45309;
+  --blade-warning-subtle: #262626;
+
+  /* OKLCH Perceptual Tokens (Calibrated Single-Polarity Dark Gamut) */
+  --blade-canvas-bg-oklch: oklch(14.5% 0 0);
+  --blade-canvas-surface-oklch: oklch(20.0% 0 0);
+  --blade-canvas-elevated-oklch: oklch(24.0% 0 0);
+  --blade-canvas-border-oklch: oklch(28.0% 0.005 264);
+  --blade-canvas-border-hover-oklch: oklch(37.0% 0.006 264);
+  --blade-primary-accent-oklch: oklch(54.0% 0.28 264);
+  --blade-text-primary-oklch: oklch(98.5% 0 0);
+  --blade-text-secondary-oklch: oklch(71.0% 0.01 264);
+  --blade-text-muted-oklch: oklch(55.0% 0.015 264);
+  --blade-error-oklch: oklch(55.0% 0.22 25);
+  --blade-success-oklch: oklch(62.0% 0.17 155);
+  --blade-warning-oklch: oklch(68.0% 0.16 75);
+
+  /* Navigation */
+  --blade-nav-bg: #0A0A0A;
+  --blade-nav-card: #141414;
+  --blade-nav-border: #27272A;
+
+  /* Border Radii */
+  --blade-radius-sm: 4px;
+  --blade-radius-md: 6px;
+  --blade-radius-lg: 8px;
+  --blade-radius-xl: 12px;
+
+  /* Shadows (Zero Drop Shadows Invariant) */
+  --blade-shadow-card: none;
+  --blade-shadow-card-hover: none;
+  --blade-shadow-focus: 0 0 0 2px #0052FF;
+  --blade-shadow-glow: none;
+
+  /* Motion */
+  --blade-ease-spring: cubic-bezier(0.32, 0.72, 0, 1);
+  --blade-ease-smooth: cubic-bezier(0.16, 1, 0.3, 1);
+  --blade-duration-fast: 150ms;
+  --blade-duration-normal: 250ms;
+  --blade-duration-slow: 500ms;
+}
+
+body {
+  color: var(--blade-text-primary);
+  background-color: var(--blade-canvas-bg);
+  min-height: 100vh;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  scrollbar-width: thin;
+  scrollbar-color: var(--blade-canvas-border-hover) var(--blade-canvas-bg);
+}
+
+/* Cross-Browser Custom Scrollbar (Firefox + WebKit) */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: var(--blade-canvas-border-hover) transparent;
+}
+
+/* ─── Blade Custom Scrollbar ─── */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: var(--blade-canvas-bg);
+}
+
+::-webkit-scrollbar-thumb {
+  background: var(--blade-canvas-border-hover);
+  border-radius: var(--blade-radius-sm);
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: var(--blade-primary-accent);
+}
+
+/* ─── Blade Card ─── */
+.blade-card {
+  background-color: var(--blade-canvas-surface);
+  border: 1px solid var(--blade-canvas-border);
+  border-radius: var(--blade-radius-lg);
+  box-shadow: none !important;
+  transition: border-color var(--blade-duration-normal) var(--blade-ease-smooth);
+}
+
+.blade-card:hover {
+  border-color: var(--blade-canvas-border-hover);
+  box-shadow: none !important;
+  transform: none;
+}
+
+/* ─── Blade Button Presets ─── */
+.blade-btn-primary {
+  background-color: var(--blade-primary-accent);
+  color: #FFFFFF;
+  border-radius: var(--blade-radius-md);
+  font-weight: 600;
+  padding: 8px 16px;
+  transition: background-color var(--blade-duration-fast) ease-in-out;
+  box-shadow: none !important;
+}
+
+.blade-btn-primary:hover {
+  background-color: var(--blade-primary-accent-hover);
+  box-shadow: none !important;
+  transform: none;
+}
+
+.blade-btn-primary:active {
+  background-color: var(--blade-primary-dark);
+  transform: none;
+}
+
+.blade-btn-secondary {
+  background-color: var(--blade-canvas-surface);
+  color: var(--blade-text-primary);
+  border: 1px solid var(--blade-canvas-border-hover);
+  border-radius: var(--blade-radius-md);
+  font-weight: 600;
+  padding: 8px 16px;
+  transition: all var(--blade-duration-fast) ease-in-out;
+}
+
+.blade-btn-secondary:hover {
+  background-color: var(--blade-canvas-elevated);
+  border-color: var(--blade-text-primary);
+}
+
+/* ─── Blade Input ─── */
+@layer components {
+  .blade-input {
+    background-color: var(--blade-canvas-surface);
+    border: 1px solid var(--blade-canvas-border);
+    border-radius: var(--blade-radius-md);
+    padding-top: 0.625rem;
+    padding-bottom: 0.625rem;
+    padding-left: 0.875rem;
+    padding-right: 0.875rem;
+    color: var(--blade-text-primary);
+    transition: all var(--blade-duration-fast) ease-in-out;
+  }
+
+  .blade-input:focus {
+    outline: none;
+    border-color: var(--blade-primary-accent);
+    box-shadow: 0 0 0 2px #0052FF !important;
+  }
+
+  .blade-input-error {
+    border-color: var(--blade-error) !important;
+  }
+
+  .blade-input-error:focus {
+    box-shadow: 0 0 0 2px #DC2626 !important;
+  }
+}
+
+/* ─── Solid Dark Surfaces (Zero Glassmorphism) ─── */
+.glass-header {
+  background: #0A0A0A;
+  border-bottom: 1px solid var(--blade-canvas-border);
+}
+
+.glass-surface {
+  background: var(--blade-canvas-surface);
+  border: 1px solid var(--blade-canvas-border);
+}
+
+.glass-dark {
+  background: #0A0A0A;
+  border: 1px solid var(--blade-canvas-border);
+}
+
+/* ─── Shimmer Skeleton (Hardware-Accelerated 60fps Mobile GPU) ─── */
+.skeleton-shimmer {
+  position: relative;
+  overflow: hidden;
+  background-color: #141414;
+  border-radius: var(--blade-radius-sm);
+  -webkit-transform: translate3d(0, 0, 0);
+  transform: translate3d(0, 0, 0);
+  -webkit-backface-visibility: hidden;
+  backface-visibility: hidden;
+}
+
+.skeleton-shimmer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    90deg,
+    transparent 0%,
+    #1E1E1E 50%,
+    transparent 100%
+  );
+  -webkit-animation: bladeShimmer 1.6s infinite cubic-bezier(0.4, 0, 0.2, 1);
+  animation: bladeShimmer 1.6s infinite cubic-bezier(0.4, 0, 0.2, 1);
+  will-change: transform;
+}
+/* ─── Tactile Feedback for Buttons & Interactive Controls ─── */
+button:not(:disabled), [role="button"]:not([aria-disabled="true"]) {
+  transition: transform 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active {
+  transform: scale(0.98);
+}
+
+/* ─── Magnetic Button Physics ─── */
+.magnetic-btn {
+  transition: transform var(--blade-duration-normal) var(--blade-ease-spring);
+  will-change: transform;
+}
+
+.magnetic-btn:hover {
+  transform: scale(0.98);
+}
+
+.magnetic-btn:active {
+  transform: scale(0.96);
+}
+
+.magnetic-btn:hover .magnetic-icon {
+  transform: translate(2px, -1px) scale(1.05);
+}
+
+.magnetic-icon {
+  transition: transform var(--blade-duration-normal) var(--blade-ease-spring);
+}
+
+/* ─── Keyframes ─── */
+@-webkit-keyframes bladeShimmer {
+  0% { -webkit-transform: translate3d(-100%, 0, 0); transform: translate3d(-100%, 0, 0); }
+  100% { -webkit-transform: translate3d(100%, 0, 0); transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes bladeShimmer {
+  0% { -webkit-transform: translate3d(-100%, 0, 0); transform: translate3d(-100%, 0, 0); }
+  100% { -webkit-transform: translate3d(100%, 0, 0); transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes shimmerMobile {
+  0% { transform: translate3d(-100%, 0, 0); }
+  100% { transform: translate3d(100%, 0, 0); }
+}
+
+@keyframes shimmer {
+  0% { background-position: -200% 0; }
+  100% { background-position: 200% 0; }
+}
+
+@keyframes fadeIn {
+  0% { opacity: 0; transform: scale(0.99); }
+  100% { opacity: 1; transform: scale(1); }
+}
+
+@keyframes slideDown {
+  0% { opacity: 0; transform: translateY(-8px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes slideUp {
+  0% { opacity: 0; transform: translateY(16px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+@keyframes pulseGlow {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(0, 82, 255, 0.4); }
+  50% { box-shadow: 0 0 0 8px rgba(0, 82, 255, 0); }
+}
+
+/* ─── Reduced Motion ─── */
+@media (prefers-reduced-motion: reduce) {
+  *:not(.skeleton-shimmer):not(.skeleton-shimmer *):not(.animate-spin),
+  *:not(.skeleton-shimmer):not(.skeleton-shimmer *):not(.animate-spin)::before,
+  *:not(.skeleton-shimmer):not(.skeleton-shimmer *):not(.animate-spin)::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .animate-spin {
+    animation-duration: 1s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .skeleton-shimmer::after {
+    animation: bladeShimmer 1.6s cubic-bezier(0.4, 0, 0.2, 1) infinite !important;
+    animation-duration: 1.6s !important;
+    animation-iteration-count: infinite !important;
+  }
+
+  .blade-card:hover {
+    transform: none;
+  }
+
+  .blade-btn-primary:hover,
+  .blade-btn-primary:active {
+    transform: none;
+  }
+
+  .magnetic-btn:hover,
+  .magnetic-btn:active {
+    transform: none;
+  }
+
+  .magnetic-btn:hover .magnetic-icon {
+    transform: none;
+  }
+}
+
+@media (max-width: 640px) {
+  .blade-card,
+  [data-slot="card"] {
+    max-width: 100% !important;
+    overflow-x: hidden !important;
+  }
+}
+
+/* ─── Typographic Precision & Measure Utilities ─── */
+.prose-measure {
+  max-width: 65ch;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+/* ─── Touch Target Invariant (>= 44px) & Hit Slop ─── */
+.tap-target-44 {
+  min-width: 44px;
+  min-height: 44px;
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.tap-target-44::after {
+  content: "";
+  position: absolute;
+  inset: -6px;
+  pointer-events: auto;
+}
+
+/* ─── Dynamic Viewport Safe Area Insets ─── */
+.safe-pb {
+  padding-bottom: max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.safe-pt {
+  padding-top: max(0.75rem, env(safe-area-inset-top));
+}
+
+.safe-pl {
+  padding-left: max(0.75rem, env(safe-area-inset-left));
+}
+
+.safe-pr {
+  padding-right: max(0.75rem, env(safe-area-inset-right));
+}
+
+/* ─── Browser Native View Transitions API ─── */
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 200ms;
+  animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+}
+

@@ -1,0 +1,71 @@
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.env
+*.env.*
+frontend/.env
+frontend/.env.local
+frontend/.env.*
+!.env.example
+!frontend/.env.example
+
+# Ephemeral Data & Local Stores
+*.sqlite
+*.sqlite3
+
+# Heavy map and binary files
+*.map
+*.db
+*.index
+*.sst
+
+# Supabase temporary CLI cache
+supabase/.temp/
+.temp/
+
+# Data
+data/*
+!data/eval/
+!data/eval/golden_eval_set.json
+adapters/
+catalog.index
+catalog_metadata.json
+
+# Python & Virtual Environments
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+*$py.class
+*.pytest_cache/
+.coverage
+htmlcov/
+
+# Node & Frontend
+node_modules/
+frontend/node_modules/
+frontend/.next/
+frontend/tsconfig.tsbuildinfo
+.next/
+
+# Logs & Diagnostics
+*.log
+backend.log
+backend_err.log
+frontend.log
+frontend_err.log
+celery_test.log
+uvicorn.log
+pytest.log
+
+# Artifacts & Recordings
+videos/*.webm
+page@*.webm
+
+# System & OS
+.DS_Store
+Thumbs.db
+
+# Test Results
+test-results/

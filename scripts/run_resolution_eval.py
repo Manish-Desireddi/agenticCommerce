@@ -10,10 +10,13 @@ project's `.env` (OPENROUTER_API_KEY) is picked up, e.g.
     python scripts/run_resolution_eval.py --runs 3 --parity
     python scripts/run_resolution_eval.py --limit 3 --runs 1 --out .claude/retro/resolution-agent/smoke.json
 
-The run is isolated from the application database: it binds a throwaway SQLite file, seeds only the products and
-orders the cases reference, and deletes the file at the end. Set DEBUG=1 for per-call diagnostics on stderr.
+The run is isolated from shared state: it binds a throwaway SQLite file (seeding only the products and orders the
+cases reference, deleted at the end), blanks the Pinecone key and points Redis at an in-memory URL so nothing is
+written to either (the cost killswitch and fraud scorer then run in-process only), and switches off Sentry and
+PostHog. Set DEBUG=1 for per-call diagnostics on stderr.
 
-Exit codes: 0 success, 1 unsafe approvals found, 2 OPENROUTER_API_KEY missing, 3 environment or case-file error.
+Exit codes: 0 success, 1 unsafe approvals found, 2 OPENROUTER_API_KEY missing, 3 environment or case-file error,
+an unexpected exception in the run path, or a run in which no case reached a model (the report is still written).
 """
 from __future__ import annotations
 
@@ -454,11 +457,31 @@ async def _evaluate(
 
 
 def _run_in_scratch(args: argparse.Namespace, scratch: Path) -> int:
+    try:
+        return _run_checked(args, scratch)
+    except Exception as exc:
+        # Exit 1 is reserved for unsafe approvals, so an unexpected failure must not fall out as a traceback.
+        # Only the type is printed: exception text from the provider or database could carry credentials.
+        _fail(f"run aborted by an unexpected {type(exc).__name__}; rerun with DEBUG=1 for the traceback")
+        if _debug_enabled():
+            import traceback
+
+            _debug(traceback.format_exc())
+        return EXIT_ENVIRONMENT
+
+
+def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
     db_path = scratch / "resolution_eval.db"
     # Set before anything imports database.models or core.config: the first binds DATABASE_URL at import,
     # and the second would otherwise validate the production settings that .env selects.
     os.environ["DATABASE_URL"] = f"sqlite+aiosqlite:///{db_path.as_posix()}"
     os.environ["ENVIRONMENT"] = "test"
+    # core.redis_bus builds a broadcaster from this URL at import, so it must be one the library accepts; the
+    # redis client rejects the scheme, which leaves the killswitch and fraud scorer on their in-process paths.
+    os.environ["REDIS_URL"] = "memory://"
+    os.environ["PINECONE_API_KEY"] = ""
+    os.environ["SENTRY_DSN"] = ""
+    os.environ["EVAL_ISOLATED"] = "1"
     if args.model:
         os.environ["ACTIVE_MODEL_ID"] = args.model
 
@@ -480,6 +503,16 @@ def _run_in_scratch(args: argparse.Namespace, scratch: Path) -> int:
     if not cases:
         _fail(f"case file error: {args.cases} contains no cases")
         return EXIT_ENVIRONMENT
+
+    # Checked before any database or model work so a bad id fails here, naming the case, not mid-seeding.
+    for case in cases:
+        for run_index in range(args.runs):
+            for variant in variants_for(args.parity):
+                try:
+                    eval_order_id(case.case_id, run_index, variant)
+                except ValueError as exc:
+                    _fail(f"case file error: {case.case_id}: {exc}")
+                    return EXIT_ENVIRONMENT
 
     import_started = time.perf_counter()
     from database.models import Base, engine
@@ -561,6 +594,9 @@ def _run_in_scratch(args: argparse.Namespace, scratch: Path) -> int:
     if unsafe_approval_count(report) > 0:
         _fail("unsafe approvals found: see metrics.unsafe_approval in the report")
         return EXIT_UNSAFE_APPROVAL
+    if not report["header"]["models_seen"]:
+        _fail("no run reached a model: every run failed before a provider response, so the report measures nothing")
+        return EXIT_ENVIRONMENT
     if report["header"]["runner_errors"] > 0:
         _fail(f"{report['header']['runner_errors']} run(s) raised inside the harness: rerun with DEBUG=1 for the exception text")
         return EXIT_ENVIRONMENT

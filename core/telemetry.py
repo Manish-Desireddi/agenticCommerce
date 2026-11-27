@@ -27,6 +27,9 @@ _posthog_client: Optional[Any] = None
 
 def init_observability() -> None:
     global _posthog_client
+    # The eval runner sets this so scored claims, with their order and user ids, are not shipped to Sentry or PostHog.
+    if os.environ.get("EVAL_ISOLATED") == "1":
+        return
     sentry_dsn = getattr(settings, "sentry_dsn", None) or os.environ.get("SENTRY_DSN")
     if SENTRY_AVAILABLE and sentry_dsn:
         try:

@@ -15,8 +15,14 @@ cases reference, deleted at the end), blanks the Pinecone key and points Redis a
 written to either (the cost killswitch and fraud scorer then run in-process only), and switches off Sentry and
 PostHog. Set DEBUG=1 for per-call diagnostics on stderr.
 
+Two offline modes read saved reports and never call a model, need no key and touch no database:
+
+    python scripts/run_resolution_eval.py --render data/eval/resolution_report.json --md data/eval/resolution_report.md
+    python scripts/run_resolution_eval.py --compare model_a.json model_b.json --md comparison.md
+
 Exit codes: 0 success, 1 unsafe approvals found, 2 OPENROUTER_API_KEY missing, 3 environment or case-file error,
-an unexpected exception in the run path, or a run in which no case reached a model (the report is still written).
+an unexpected exception in the run path, a run in which no case reached a model (the report is still written), or,
+in the offline modes, a report that cannot be read, is malformed, or cannot be compared.
 """
 from __future__ import annotations
 
@@ -46,6 +52,13 @@ from services.resolution_eval import (  # noqa: E402
     load_cases,
     seed_eval_database,
     validate_references,
+)
+from services.resolution_eval_report import (  # noqa: E402
+    ReportFormatError,
+    ReportMismatchError,
+    check_report,
+    render_comparison_markdown,
+    render_report_markdown,
 )
 from services.resolution_eval_metrics import (  # noqa: E402
     TRUST_HIGH,
@@ -609,6 +622,59 @@ def run_mode(args: argparse.Namespace) -> int:
         return _run_in_scratch(args, Path(scratch))
 
 
+def _load_report(path_text: str) -> Dict[str, Any]:
+    """Read a saved report, raising `ReportFormatError` with the file name for anything that is not one."""
+    path = Path(path_text)
+    try:
+        raw = path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise ReportFormatError(f"{path}: cannot read report ({type(exc).__name__})") from exc
+    try:
+        report = json.loads(raw)
+    except ValueError as exc:
+        raise ReportFormatError(f"{path}: not valid JSON ({exc})") from exc
+    try:
+        check_report(report)
+    except ReportFormatError as exc:
+        raise ReportFormatError(f"{path}: not a resolution eval report ({exc})") from exc
+    return report
+
+
+def _emit_markdown(text: str, md_path: Optional[str]) -> None:
+    if md_path is None:
+        sys.stdout.write(text)
+        return
+    target = Path(md_path)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    # Bytes for the same reason as the JSON report: the rendered file must not differ per platform.
+    target.write_bytes(text.encode("utf-8"))
+    print(f"markdown written to {target}")
+
+
+def render_mode(args: argparse.Namespace) -> int:
+    """Offline: markdown for one saved report."""
+    try:
+        text = render_report_markdown(_load_report(args.render))
+    except ReportFormatError as exc:
+        _fail(f"render failed: {exc}")
+        return EXIT_ENVIRONMENT
+    _emit_markdown(text, args.md)
+    return EXIT_OK
+
+
+def compare_mode(args: argparse.Namespace) -> int:
+    """Offline: side-by-side markdown for two saved reports from the same case file."""
+    try:
+        report_a = _load_report(args.compare[0])
+        report_b = _load_report(args.compare[1])
+        text = render_comparison_markdown(report_a, report_b)
+    except (ReportFormatError, ReportMismatchError) as exc:
+        _fail(f"compare failed: {exc}")
+        return EXIT_ENVIRONMENT
+    _emit_markdown(text, args.md)
+    return EXIT_OK
+
+
 def _positive_int(text: str) -> int:
     value = int(text)
     if value < 1:
@@ -635,11 +701,21 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--concurrency", type=_positive_int, default=2, help="claims in flight at once (default: 2)")
     parser.add_argument("--price-per-1m-in", type=_non_negative_float, default=None, help="price per million prompt tokens")
     parser.add_argument("--price-per-1m-out", type=_non_negative_float, default=None, help="price per million completion tokens")
+    offline = parser.add_mutually_exclusive_group()
+    offline.add_argument("--render", metavar="REPORT", default=None, help="render a saved report as markdown; no model call")
+    offline.add_argument(
+        "--compare", nargs=2, metavar=("REPORT_A", "REPORT_B"), default=None, help="compare two saved reports; no model call"
+    )
+    parser.add_argument("--md", default=None, help="markdown output path for --render or --compare (default for --compare: stdout)")
     return parser
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = build_parser().parse_args(argv)
+    if args.render is not None:
+        return render_mode(args)
+    if args.compare is not None:
+        return compare_mode(args)
     return run_mode(args)
 
 

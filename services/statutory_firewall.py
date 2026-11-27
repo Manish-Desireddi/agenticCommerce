@@ -173,6 +173,16 @@ def apply_firewall(
         return _closed("PENDING_REVIEW", "SPECIALIST_REVIEW: Claim routed to a specialist.", overrides)
 
     # Approving decisions from here.
+    if proposal.remedy == "NONE":
+        # An approval that names no remedy is self-contradictory; paying its amounts would let the
+        # model grant money it did not commit to.
+        overrides.append("APPROVAL_WITHOUT_REMEDY")
+        return _closed(
+            "PENDING_REVIEW",
+            "SPECIALIST_REVIEW: Approval named no remedy; escalated for confirmation.",
+            overrides,
+        )
+
     if proposal.confidence < MIN_CONFIDENCE:
         overrides.append("LOW_CONFIDENCE")
         return _closed(
@@ -198,6 +208,14 @@ def apply_firewall(
     if credit > credit_cap:
         credit = credit_cap
         overrides.append("STORE_CREDIT_CLAMPED")
+
+    # Tighten-only: an amount for a remedy the model did not name is money it did not commit to.
+    if proposal.remedy == "REFUND" and credit > 0.0:
+        credit = 0.0
+        overrides.append("STORE_CREDIT_DROPPED_REMEDY_MISMATCH")
+    elif proposal.remedy == "STORE_CREDIT" and refund > 0.0:
+        refund = 0.0
+        overrides.append("REFUND_DROPPED_REMEDY_MISMATCH")
 
     if refund == 0.0 and credit == 0.0 and proposal.remedy not in NON_MONETARY_REMEDIES:
         overrides.append("NO_REMEDY_AMOUNT")

@@ -15,16 +15,13 @@ import re
 import time
 import unicodedata
 from dataclasses import dataclass, field
-from typing import Any, Dict, List, Literal, Optional, Tuple
+from functools import lru_cache
+from typing import Any, Coroutine, Dict, List, Literal, Optional, Set, Tuple
 
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, field_validator
 
 from core.telemetry import log_debug_telemetry, trace_span
 from services.statutory_firewall import AdjudicationProposal as BaseAdjudicationProposal
-
-
-class AdjudicationProposal(BaseAdjudicationProposal):
-    customer_message: Optional[str] = None
 
 EMPATHY_ELIGIBLE_DECISIONS = frozenset({"REJECTED", "PENDING_REVIEW", "CONDITIONAL_OFFER"})
 CALL_TIMEOUT_S = 1.8
@@ -32,6 +29,70 @@ TOTAL_BUDGET_S = 2.5
 MAX_TOKENS = 220
 MIN_MESSAGE_CHARS = 40
 MAX_MESSAGE_CHARS = 600
+
+
+class AdjudicationProposal(BaseAdjudicationProposal):
+    customer_message: Optional[str] = None
+
+    @field_validator("customer_message", mode="before")
+    @classmethod
+    def _drop_unusable_message(cls, value: Any) -> Optional[str]:
+        # The message is optional decoration on a money-path proposal: an oversized or non-string
+        # value must not invalidate the remedy itself, so it is discarded instead of failing schema.
+        if not isinstance(value, str) or len(value) > MAX_MESSAGE_CHARS * 2:
+            return None
+        return value
+
+
+# ── Failure taxonomy (observation contract for operators and the audit pipeline) ──
+
+@dataclass(frozen=True)
+class FailureDiagnosis:
+    category: Literal["transient", "input", "policy", "budget", "internal"]
+    retryable: bool
+    next_action: str
+
+
+# Money-path adjudication never self-retries; `retryable` tells an operator whether resubmitting
+# the same claim later can produce a different outcome.
+FAILURE_TAXONOMY: Dict[str, FailureDiagnosis] = {
+    "LLM_TIMEOUT": FailureDiagnosis("transient", True, "specialist_review; resubmit after provider latency recovers"),
+    "LLM_ERROR": FailureDiagnosis("transient", True, "specialist_review; check provider health and API key"),
+    "SCHEMA_INVALID": FailureDiagnosis("internal", True, "specialist_review; inspect model output contract drift"),
+    "CLAIM_TEXT_UNSAFE": FailureDiagnosis("input", False, "specialist_review; claim text tripped the injection screen"),
+    "COST_KILLSWITCH_ACTIVE": FailureDiagnosis("budget", True, "specialist_review; resubmit once spend tier returns to normal"),
+    "KILLSWITCH_UNAVAILABLE": FailureDiagnosis("internal", True, "specialist_review; cost killswitch backend unreachable"),
+    "AGENT_INTERNAL_ERROR": FailureDiagnosis("internal", False, "specialist_review; inspect debug telemetry for the exception type"),
+    "PERISHABLE_EXPIRED": FailureDiagnosis("policy", False, "none; statutory window closed"),
+    "FRAUD_FLAGGED": FailureDiagnosis("policy", False, "fraud_review"),
+}
+
+
+def diagnose_failure(code: Optional[str]) -> Optional[Dict[str, Any]]:
+    if not code:
+        return None
+    diag = FAILURE_TAXONOMY.get(code, FailureDiagnosis("internal", False, "specialist_review; unclassified failure code"))
+    return {"code": code, "category": diag.category, "retryable": diag.retryable, "next_action": diag.next_action}
+
+
+# ── Background task registry ──
+
+_BACKGROUND_TASKS: Set["asyncio.Task[Any]"] = set()
+
+
+def spawn_background(coro: Coroutine[Any, Any, Any], label: str) -> "asyncio.Task[Any]":
+    """The event loop keeps only a weak reference to tasks; holding them here prevents mid-flight GC
+    and surfaces exceptions that would otherwise be dropped unobserved."""
+    task = asyncio.create_task(coro)
+    _BACKGROUND_TASKS.add(task)
+
+    def _done(t: "asyncio.Task[Any]") -> None:
+        _BACKGROUND_TASKS.discard(t)
+        if not t.cancelled() and t.exception() is not None:
+            log_debug_telemetry("background_task_failed", {"label": label, "error": type(t.exception()).__name__})
+
+    task.add_done_callback(_done)
+    return task
 
 _REASON_CATEGORIES = {
     "POLICY_WINDOW_EXPIRED": "the claim was reported after the allowed reporting window",
@@ -57,6 +118,7 @@ class EmpathyResult:
     retry_count: int = 0
     fallback_used: bool = False
     gate_failures: List[str] = field(default_factory=list)
+    attempt_failures: List[List[str]] = field(default_factory=list)
     latency_ms: float = 0.0
 
     def telemetry(self) -> Dict[str, Any]:
@@ -73,6 +135,10 @@ class EmpathyResult:
 # ── Deterministic gate ──────────────────────────────────────────────────────
 
 _AMOUNT_RE = re.compile(r"(?:₹|\bRs\.?|\bINR)\s*([\d,]+(?:\.\d+)?)", re.IGNORECASE)
+# Suffix forms ("500 rupees", "500/-") bypassed the prefix-only pattern and let ungranted amounts through.
+_SUFFIX_AMOUNT_RE = re.compile(r"\b([\d,]+(?:\.\d+)?)\s*(?:rupees?\b|/-|INR\b)", re.IGNORECASE)
+_FOREIGN_CURRENCY_RE = re.compile(r"[$€£¥]|\b(?:USD|EUR|GBP|dollars?|euros?)\b", re.IGNORECASE)
+_HIDDEN_CHARS_RE = re.compile(r"[​-‏‪-‮⁦-⁩﻿­]|[\x00-\x08\x0B-\x1F\x7F-\x9F]")
 _NEGATED_APPROVAL_RE = re.compile(
     r"\b(?:not|never|unable to|cannot|can't|can’t|couldn't|couldn’t|won't|won’t|unfortunately,? we (?:can't|cannot))\s+(?:be\s+)?(?:approved?|refund(?:ed)?|credit(?:ed)?)\b",
     re.IGNORECASE,
@@ -102,9 +168,15 @@ def _normalize(text: str) -> str:
     return unicodedata.normalize("NFKC", text or "")
 
 
+def clean_customer_text(text: str) -> str:
+    """Canonical form for model-written text that reaches a shopper: NFKC, no bidi/zero-width or
+    control characters (bidi overrides can visually reorder digits in an amount), single-spaced."""
+    return re.sub(r"\s+", " ", _HIDDEN_CHARS_RE.sub("", _normalize(text))).strip()
+
+
 def _amounts(text: str) -> List[float]:
     out: List[float] = []
-    for raw in _AMOUNT_RE.findall(text):
+    for raw in _AMOUNT_RE.findall(text) + _SUFFIX_AMOUNT_RE.findall(text):
         try:
             out.append(float(raw.replace(",", "")))
         except ValueError:
@@ -114,9 +186,12 @@ def _amounts(text: str) -> List[float]:
 
 def gate_message(message: str, verdict: Dict[str, Any]) -> Tuple[bool, List[str]]:
     """Deterministic check that a draft is consistent with the verdict. Returns (ok, reason codes)."""
-    text = _normalize(message).strip()
+    text = clean_customer_text(message)
     decision = str(verdict.get("decision") or "").upper()
     failures: List[str] = []
+
+    if _FOREIGN_CURRENCY_RE.search(text):
+        failures.append("FOREIGN_CURRENCY")
 
     if not (MIN_MESSAGE_CHARS <= len(text) <= MAX_MESSAGE_CHARS):
         failures.append("LENGTH_OUT_OF_BOUNDS")
@@ -196,10 +271,16 @@ _SYSTEM_PROMPT = (
 )
 
 
-def _safe_title(title: str) -> str:
+@lru_cache(maxsize=1)
+def _sanitizer() -> Any:
+    # The proxy compiles its pattern table in __init__; one instance per process instead of per call.
     from core.sanitization_proxy import InterAgentSanitizationProxy
 
-    res = InterAgentSanitizationProxy().sanitize(title, sender="empathy_agent", recipient="llm")
+    return InterAgentSanitizationProxy()
+
+
+def _safe_title(title: str) -> str:
+    res = _sanitizer().sanitize(title, sender="empathy_agent", recipient="llm")
     if not res.is_safe:
         return "your item"
     cleaned = re.sub(r"\s+", " ", res.sanitized_content).strip()[:80]
@@ -222,7 +303,11 @@ def _build_messages(verdict: Dict[str, Any], feedback: Optional[List[str]] = Non
             facts["customer_reported_issue"] = sanitized_claim
     rationale = str(verdict.get("rationale") or "").strip()
     if rationale:
-        facts["adjudication_rationale"] = rationale[:300]
+        # Adjudicator output is model-generated and can echo an injection from the claim text,
+        # so it gets the same screen as customer text before entering the composer prompt.
+        sanitized_rationale, rationale_safe = sanitize_claim_text(rationale)
+        if rationale_safe and sanitized_rationale:
+            facts["adjudication_rationale"] = sanitized_rationale[:300]
 
     user = json.dumps(facts, ensure_ascii=False)
     if feedback:
@@ -268,11 +353,9 @@ class AdjudicationAttempt:
 
 def sanitize_claim_text(text: str) -> Tuple[str, bool]:
     """NFKC + invisible/bidi stripping + whitespace collapse + injection screen. Returns (text, is_safe)."""
-    from core.sanitization_proxy import InterAgentSanitizationProxy
-
     cleaned = _INVISIBLE_RE.sub("", _normalize(text))
     cleaned = re.sub(r"\s+", " ", cleaned).strip()[:MAX_CLAIM_CHARS]
-    res = InterAgentSanitizationProxy().sanitize(cleaned, sender="claim_intake", recipient="adjudicator")
+    res = _sanitizer().sanitize(cleaned, sender="claim_intake", recipient="adjudicator")
     return res.sanitized_content, res.is_safe
 
 
@@ -357,6 +440,15 @@ class EmpathyResolutionAgent:
         from core.cost_killswitch import DegradationTier
         return self._switch().get_active_tier(user_id) != DegradationTier.TIER_0_NORMAL
 
+    def _killswitch_failure(self, user_id: Optional[str]) -> Optional[str]:
+        """Failure code when the LLM must not be called. An unreachable killswitch backend blocks the
+        call: spend control that cannot be verified is treated as engaged."""
+        try:
+            return "COST_KILLSWITCH_ACTIVE" if self._killswitch_blocks(user_id) else None
+        except Exception as exc:
+            log_debug_telemetry("killswitch_unavailable", {"error": type(exc).__name__})
+            return "KILLSWITCH_UNAVAILABLE"
+
     async def _attempt(self, verdict: Dict[str, Any], feedback: Optional[List[str]]) -> Tuple[Optional[EmpathyDraft], List[str]]:
         """One LLM call. Returns (draft, []) on success or (None, failure codes) on a retryable failure.
         Provider errors and timeouts propagate."""
@@ -383,12 +475,13 @@ class EmpathyResolutionAgent:
         for attempt in range(2):
             draft, failures = await self._attempt(verdict, feedback)
             if draft is not None:
-                result.message = _normalize(draft.message).strip()
+                result.message = clean_customer_text(draft.message)
                 result.tone = draft.tone
                 result.gate_passed = True
                 result.retry_count = attempt
                 return
             result.gate_failures = failures
+            result.attempt_failures.append(list(failures))
             result.retry_count = attempt
             feedback = failures
         result.retry_count = 1
@@ -405,10 +498,11 @@ class EmpathyResolutionAgent:
         start = time.perf_counter()
         result.invoked = True
         with trace_span("agent.empathy.compose", {"verdict_decision": verdict["decision"]}):
-            if self._killswitch_blocks(user_id):
+            blocked = self._killswitch_failure(user_id)
+            if blocked:
                 result.fallback_used = True
                 result.gate_passed = False
-                result.gate_failures = ["COST_KILLSWITCH_ACTIVE"]
+                result.gate_failures = [blocked]
             else:
                 try:
                     await asyncio.wait_for(self._run(verdict, result), timeout=self.total_budget_s)
@@ -425,7 +519,10 @@ class EmpathyResolutionAgent:
                 result.message = template
                 result.tone = None
         result.latency_ms = (time.perf_counter() - start) * 1000.0
-        log_debug_telemetry("empathy_compose", {**result.telemetry(), "gate_failures": result.gate_failures})
+        log_debug_telemetry(
+            "empathy_compose",
+            {**result.telemetry(), "gate_failures": result.gate_failures, "attempt_failures": result.attempt_failures},
+        )
         return result
 
     async def adjudicate(
@@ -450,15 +547,24 @@ class EmpathyResolutionAgent:
                 rationale=proposal.rationale if proposal else None,
             )
 
-        claim_text, safe = sanitize_claim_text(claim_reason)
+        try:
+            claim_text, safe = sanitize_claim_text(claim_reason)
+        except Exception as exc:
+            log_debug_telemetry("adjudicator_sanitize_error", {"error": type(exc).__name__})
+            return done(None, "AGENT_INTERNAL_ERROR")
         if not safe:
             return done(None, "CLAIM_TEXT_UNSAFE")
-        if self._killswitch_blocks(user_id):
-            return done(None, "COST_KILLSWITCH_ACTIVE")
+        blocked = self._killswitch_failure(user_id)
+        if blocked:
+            return done(None, blocked)
 
         from core.llm_provider import DecodingProfile
 
-        envelope = build_adjudication_envelope(baseline, claim_text, shopper_profile, condition_opened)
+        try:
+            envelope = build_adjudication_envelope(baseline, claim_text, shopper_profile, condition_opened)
+        except Exception as exc:
+            log_debug_telemetry("adjudicator_envelope_error", {"error": type(exc).__name__})
+            return done(None, "AGENT_INTERNAL_ERROR")
         messages = [
             {"role": "system", "content": _ADJUDICATOR_PROMPT},
             {"role": "user", "content": json.dumps(envelope, ensure_ascii=False)},
@@ -556,5 +662,5 @@ async def enrich_resolution_output(
         enriched["empathic_response"] = result.message
     enriched["empathy_telemetry"] = result.telemetry()
     if order_id and result.invoked and user_id:
-        asyncio.create_task(agent.persist_outcome(result, user_id=user_id, order_id=order_id))
+        spawn_background(agent.persist_outcome(result, user_id=user_id, order_id=order_id), "empathy_persist_outcome")
     return enriched

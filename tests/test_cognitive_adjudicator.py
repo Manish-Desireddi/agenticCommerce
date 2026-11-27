@@ -199,7 +199,7 @@ async def test_prompt_injection_in_claim_blocks_llm_call_and_escalates():
 async def test_llm_remedy_overrides_baseline_decision_within_caps():
     # Baseline would only offer a depreciated conditional refund; the LLM, seeing a high-trust shopper,
     # approves a full refund. The firewall allows it because it is within statutory caps.
-    llm = ScriptedLLM([_proposal_json(decision="APPROVED", refund_amount_inr=3000.0, store_credit_amount_inr=3300.0)])
+    llm = ScriptedLLM([_proposal_json(decision="APPROVED", remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=3000.0, store_credit_amount_inr=3300.0)])
     result, _ = await _run(llm, baseline=_baseline(decision="CONDITIONAL_OFFER"))
     assert result["decision"] == "APPROVED"
     assert result["resolutions"]["refund"]["refund_amount_inr"] == 3000.0
@@ -238,7 +238,7 @@ async def test_apparel_past_window_is_llm_consulted_then_firewall_rejects():
 
 
 async def test_overreaching_llm_amounts_are_clamped_by_firewall():
-    llm = ScriptedLLM([_proposal_json(refund_amount_inr=90000.0, store_credit_amount_inr=90000.0)])
+    llm = ScriptedLLM([_proposal_json(remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=90000.0, store_credit_amount_inr=90000.0)])
     result, _ = await _run(llm, baseline=_baseline(price=3000.0))
     assert result["resolutions"]["refund"]["refund_amount_inr"] == 3000.0
     assert result["resolutions"]["store_credit"]["total_credit_inr"] == 3300.0

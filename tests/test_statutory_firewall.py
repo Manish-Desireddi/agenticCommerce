@@ -101,7 +101,7 @@ def test_fraud_low_score_escalates_to_pending_review():
 
 def test_amounts_are_clamped_to_effective_price_and_110_percent_credit():
     out = apply_firewall(
-        _proposal(refund_amount_inr=5000.0, store_credit_amount_inr=5000.0),
+        _proposal(remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=5000.0, store_credit_amount_inr=5000.0),
         _facts(effective_price_inr=1000.0),
     )
     assert out.decision == "APPROVED"
@@ -113,7 +113,7 @@ def test_amounts_are_clamped_to_effective_price_and_110_percent_credit():
 def test_replacement_order_effective_price_gets_full_credit():
     # AGENTS.md replacement-value gate: 5,044.68 base -> 5,549.15 at 110%.
     out = apply_firewall(
-        _proposal(refund_amount_inr=5044.68, store_credit_amount_inr=5549.15),
+        _proposal(remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=5044.68, store_credit_amount_inr=5549.15),
         _facts(effective_price_inr=5044.68),
     )
     assert out.refund_inr == 5044.68

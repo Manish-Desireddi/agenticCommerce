@@ -16,7 +16,12 @@ import copy
 from typing import Any, Dict, Optional
 
 from core.telemetry import log_debug_telemetry
-from agents.empathy_resolution_agent import AdjudicationProposal, gate_message
+from agents.empathy_resolution_agent import (
+    AdjudicationProposal,
+    clean_customer_text,
+    diagnose_failure,
+    gate_message,
+)
 from services.statutory_firewall import (
     APPROVING_DECISIONS,
     FirewallOutcome,
@@ -27,7 +32,26 @@ from services.statutory_firewall import (
 )
 
 DECIDER_MODE = "LLM_ADJUDICATOR_FIREWALLED"
-_NO_LLM_FAILURES = frozenset({"CLAIM_TEXT_UNSAFE", "COST_KILLSWITCH_ACTIVE"})
+_NO_LLM_FAILURES = frozenset({"CLAIM_TEXT_UNSAFE", "COST_KILLSWITCH_ACTIVE", "KILLSWITCH_UNAVAILABLE"})
+# The agent enforces its own per-call timeout and returns a typed failure; the outer guard only
+# catches a hung agent. Equal budgets raced, and the outer one discarded the agent's failure code.
+OUTER_TIMEOUT_GRACE_S = 0.25
+_REMEDY_AMOUNT_FIELDS = {"REFUND": "store_credit_amount_inr", "STORE_CREDIT": "refund_amount_inr"}
+
+
+def _diagnostics(proposal: Any, outcome: FirewallOutcome, failure: Optional[str], baseline_policy_id: str) -> Dict[str, Any]:
+    """Structured observation for operators: status, why, and what to do next. Never changes the verdict."""
+    warnings = []
+    if proposal is not None:
+        proposed_policy = str(proposal.matched_policy_id or "")
+        if proposed_policy and baseline_policy_id and proposed_policy != baseline_policy_id:
+            warnings.append("POLICY_ID_MISMATCH")
+        stray_field = _REMEDY_AMOUNT_FIELDS.get(proposal.remedy)
+        if stray_field and float(getattr(proposal, stray_field) or 0.0) > 0:
+            warnings.append("REMEDY_AMOUNT_MISMATCH")
+    warnings.extend(outcome.overrides)
+    status = "error" if failure else ("warning" if warnings else "success")
+    return {"status": status, "failure": diagnose_failure(failure), "warnings": warnings}
 
 
 def build_deterministic_rubric_audit(
@@ -142,7 +166,7 @@ def merge_outcome(
         ok, _ = gate_message(customer_msg, post_verdict)
         if ok:
             single_pass = True
-            empathic_text = customer_msg.strip()
+            empathic_text = clean_customer_text(customer_msg)
 
     if not empathic_text:
         empathic_text = _customer_text(outcome.decision, title, outcome)
@@ -170,6 +194,7 @@ def merge_outcome(
         "model_profile": getattr(attempt, "model_profile", None),
         "latency_ms": round(float(getattr(attempt, "latency_ms", 0.0) or 0.0), 1),
         "single_pass": single_pass,
+        "diagnostics": _diagnostics(proposal, outcome, failure, str(policy.get("id") or "")),
     }
     return result
 
@@ -215,7 +240,13 @@ async def adjudicate_claim(
     final_reason = passthrough_reason(baseline)
     if final_reason:
         baseline["decider_mode"] = "STATUTORY_PASSTHROUGH"
-        baseline["adjudication"] = {"llm_invoked": False, "short_circuit": final_reason, "failure": None, "firewall_overrides": []}
+        baseline["adjudication"] = {
+            "llm_invoked": False,
+            "short_circuit": final_reason,
+            "failure": None,
+            "firewall_overrides": [],
+            "diagnostics": {"status": "success", "failure": None, "warnings": [final_reason]},
+        }
         return baseline
 
     facts = facts_from_baseline(baseline)
@@ -224,6 +255,9 @@ async def adjudicate_claim(
     if short_circuit:
         outcome = apply_firewall(None, facts, failure=short_circuit)
     else:
+        from agents.empathy_resolution_agent import CALL_TIMEOUT_S, AdjudicationAttempt
+
+        outer_timeout = float(getattr(agent, "timeout_s", CALL_TIMEOUT_S) or CALL_TIMEOUT_S) + OUTER_TIMEOUT_GRACE_S
         try:
             attempt = await asyncio.wait_for(
                 agent.adjudicate(
@@ -234,18 +268,20 @@ async def adjudicate_claim(
                     user_id=user_id,
                     custom_api_key=user_api_key,
                 ),
-                timeout=1.8,
+                timeout=outer_timeout,
             )
-            outcome = apply_firewall(attempt.proposal, facts, failure=attempt.failure)
         except (asyncio.TimeoutError, TimeoutError):
-            from agents.empathy_resolution_agent import AdjudicationAttempt
             attempt = AdjudicationAttempt(
                 proposal=None,
                 failure="LLM_TIMEOUT",
-                latency_ms=1800.0,
-                rationale="Adjudication SLA exceeded statutory threshold (1800ms); falling back to statutory policy.",
+                latency_ms=outer_timeout * 1000.0,
+                rationale="Adjudication SLA exceeded; falling back to statutory policy.",
             )
-            outcome = apply_firewall(None, facts, failure="LLM_TIMEOUT")
+        except Exception as exc:
+            # Any agent fault on the money path must degrade to PENDING_REVIEW, never a 500 or a payout.
+            log_debug_telemetry("adjudicator_unhandled_error", {"order_id": order_id, "error": type(exc).__name__})
+            attempt = AdjudicationAttempt(proposal=None, failure="AGENT_INTERNAL_ERROR")
+        outcome = apply_firewall(attempt.proposal, facts, failure=attempt.failure)
 
     result = merge_outcome(baseline, outcome, attempt, short_circuit)
     result["claim_reason"] = claim_reason

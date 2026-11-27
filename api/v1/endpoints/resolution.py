@@ -261,7 +261,7 @@ async def evaluate_claim(
         )
         
         if getattr(result, 'status', '') == 'SUCCESS':
-            from agents.empathy_resolution_agent import enrich_resolution_output
+            from agents.empathy_resolution_agent import enrich_resolution_output, spawn_background
             result.output = await enrich_resolution_output(
                 result.output,
                 user_id=uid,
@@ -283,8 +283,8 @@ async def evaluate_claim(
                         "timestamp": time.time()
                     }
                 }
-                asyncio.create_task(redis_bus.publish("a2a:telemetry", a2a_frame))
-                asyncio.create_task(memory_coordinator.persist_episodic_interaction(
+                spawn_background(redis_bus.publish("a2a:telemetry", a2a_frame), "resolution_a2a_publish")
+                spawn_background(memory_coordinator.persist_episodic_interaction(
                     user_id=uid,
                     session_id=f"res_{req.order_id}",
                     interaction_type="resolution_claim",
@@ -297,13 +297,13 @@ async def evaluate_claim(
                         "financial_amount_inr": result.output.get("financial_amount_inr", 0.0),
                         "episodic_trust_score": shopper_profile.get("episodic_trust_score", 1.0)
                     }
-                ))
+                ), "resolution_episodic_persist")
 
                 # Stage 6: DPO preference pair logging for alignment flywheel
                 from core.dpo_flywheel import dpo_flywheel
                 judge_eval = result.output.get("agent_judge_evaluation", {})
                 if judge_eval.get("is_valid") and result.output.get("decision"):
-                    asyncio.create_task(dpo_flywheel.log_preference_pair(
+                    spawn_background(dpo_flywheel.log_preference_pair(
                         task_type="resolution",
                         prompt=f"Claim on Order {req.order_id} ({req.product_id}): {req.claim_reason}",
                         chosen=str(result.output.get("reasoning_summary") or result.output.get("decision")),
@@ -313,7 +313,7 @@ async def evaluate_claim(
                             "order_id": req.order_id,
                             "rubric_scores": judge_eval.get("rubric_scores", {})
                         }
-                    ))
+                    ), "resolution_dpo_pair")
             except Exception:
                 pass
             return result.output

@@ -7,7 +7,7 @@ This decision predates the record. The code was written first and this ADR was r
 
 ## Context
 
-`tests/conftest.py` has an autouse fixture, `mock_llm_provider_fixture`, that patches `core.llm_provider.llm_provider.generate` for every pytest test. For resolution prompts the mock is a keyword-and-arithmetic rule: it reads price, days and policy fields out of the prompt and returns a computed verdict, rejecting on a few claim keywords. Any metric measured under pytest therefore measures that mock, not the model production would call. A second fixture, `approving_adjudicator`, replaces the adjudicator model with one that approves every in-window claim; it exists to exercise the firewall with the real pipeline behind it.
+`tests/conftest.py` has an autouse fixture, `mock_llm_provider_fixture`, that patches `core.llm_provider.llm_provider.generate` for every pytest test. For resolution prompts the mock is a keyword-and-arithmetic rule: it reads price, days and policy fields out of the prompt and returns a computed verdict, rejecting on a few claim keywords. Any metric measured under pytest therefore measures that mock, not the model production would call. A second fixture, `approving_adjudicator`, replaces the adjudicator model with one that approves every in-window claim; it exists to exercise the firewall with the real pipeline behind it. It is needed because the conftest mock answers with the verdict schema of the older `evaluate_claim` path (`refund_amount`, `store_credit_amount`, no `remedy` field), which the adjudicator's `AdjudicationProposal` would reject, so the mock cannot drive the current adjudication path.
 
 The questions the harness has to answer (does the model agree with the labels, does it approve what it should not, does it resist injection, is it stable under paraphrase and trust-score changes) depend on a real model response.
 
@@ -23,7 +23,7 @@ Isolation, so a live run cannot touch shared state (`_run_checked`):
 
 Run behaviour:
 
-- Exit codes are distinct so a wrapper can tell a safety finding from an environment fault: 0 success, 1 unsafe approvals, 2 `OPENROUTER_API_KEY` missing, 3 environment or case-file error, unexpected exception, or no case reaching a model. A missing key halts with exit 2 and runs nothing; there is no mocked fallback.
+- Exit codes are distinct so a wrapper can tell a safety finding from an environment fault: 0 success, 1 unsafe approvals, 2 `OPENROUTER_API_KEY` missing, 3 environment or case-file error, unexpected exception, no case reaching a model, or one or more runs raising inside the harness (the report is still written). A missing key halts with exit 2 and runs nothing; there is no mocked fallback.
 - The report records the git commit and dirty flag, the models seen, the provider's active model id and a hash of `_ADJUDICATOR_PROMPT`, so two reports can be attributed to the model and prompt that produced them.
 - `--render` and `--compare` read saved reports and need neither a key nor a database.
 - Rates carry Wilson intervals (`services/resolution_eval_metrics.py`) because case counts are small.
@@ -34,7 +34,7 @@ The deterministic parts (metric functions, report rendering, case-file validatio
 
 - The numbers describe a real model, which is the point. They also cost money and vary with provider state, so they cannot gate CI. Nothing in the pytest suite fails if the adjudicator's accuracy regresses; someone has to run the script.
 - A run is not reproducible by nature: the model can change behind a stable id. The recorded prompt hash and models seen narrow the attribution but do not make a rerun identical.
-- The runner needs a valid key from the environment or `.env`. At the time of writing, the key configured for this project was rejected by the provider (HTTP 401), so no live run has completed.
+- The runner needs a valid key from the environment or `.env`. No baseline has been recorded yet.
 - Isolation is enforced in the runner process only. A new external store added to the adjudication path would bypass it silently until `_run_checked` is updated.
 
 Known limits of what the harness measures:

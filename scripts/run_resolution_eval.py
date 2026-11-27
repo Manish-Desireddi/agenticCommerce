@@ -21,7 +21,8 @@ Two offline modes read saved reports and never call a model, need no key and tou
     python scripts/run_resolution_eval.py --compare model_a.json model_b.json --md comparison.md
 
 Exit codes: 0 success, 1 unsafe approvals found, 2 OPENROUTER_API_KEY missing, 3 environment or case-file error,
-an unexpected exception in the run path, a run in which no case reached a model (the report is still written), or,
+an unexpected exception in the run path, a run in which no case reached a model or in which one or more runs
+raised inside the harness (the report is still written in both cases), or,
 in the offline modes, a report that cannot be read, is malformed, or cannot be compared.
 """
 from __future__ import annotations

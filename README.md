@@ -80,13 +80,16 @@ The resolution adjudicator is scored on a live model against a labelled case set
 
 ```mermaid
 graph TD
-    Claim["Shopper claim text (untrusted)"] --> Screen["Sanitisation + keyword pre-filter"]
+    Claim["Shopper claim text (untrusted)"] --> Pre["Keyword pre-filter"]
+    Pre -. "keyword hit" .-> Reject["REJECTED (invalid input), model not called"]
+    Pre --> Screen["Claim text sanitisation"]
     Screen --> LLM["LLM adjudicator (untrusted proposal)"]
     LLM --> FW["Statutory firewall (tighten-only)"]
     FW --> Gate["Message gate"]
     Gate --> Resp["Response"]
     LLM -. "timeout, provider error, schema failure, killswitch, unsafe text" .-> Review["PENDING_REVIEW, zero payout"]
     Review --> Resp
+    Reject --> Resp
 ```
 
 ### What is measured
@@ -119,7 +122,7 @@ The report is written to `data/eval/resolution_report.json`. Other flags: `--cas
 | 0 | Success. |
 | 1 | Unsafe approvals found; the report is still written. |
 | 2 | `OPENROUTER_API_KEY` missing; nothing was run. |
-| 3 | Environment or case-file error, unexpected exception, or no case reached a model (the report is still written). Offline modes also return 3 for a report that cannot be read, is malformed, or cannot be compared. |
+| 3 | Environment or case-file error, unexpected exception, no case reached a model, or one or more runs raised inside the harness (the report is still written). Offline modes also return 3 for a report that cannot be read, is malformed, or cannot be compared. |
 
 ### Render and compare
 

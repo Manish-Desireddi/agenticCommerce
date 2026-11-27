@@ -22,8 +22,8 @@ What tighten-only means in `apply_firewall`:
 
 - Window checks (perishable 1 day, apparel 14 days, warranty 365 days) and fraud flags run before the proposal is looked at, so they hold whatever the model said.
 - A model `REJECTED` or `PENDING_REVIEW` is returned as such; only approving decisions reach the money rules.
-- An approval with remedy `NONE`, confidence below `MIN_CONFIDENCE` (0.50), or no remedy amount becomes `PENDING_REVIEW` (`APPROVAL_WITHOUT_REMEDY`, `LOW_CONFIDENCE`, `NO_REMEDY_AMOUNT`).
-- Refund is clamped to price minus fees, store credit to `STORE_CREDIT_CEILING_PCT` (110%) of price, and an amount for a remedy the model did not name is dropped. Each change appends a code to `overrides`.
+- An approval with remedy `NONE` or confidence below `MIN_CONFIDENCE` (0.50) becomes `PENDING_REVIEW` (`APPROVAL_WITHOUT_REMEDY`, `LOW_CONFIDENCE`). An approval whose refund and store credit are both zero also becomes `PENDING_REVIEW` (`NO_REMEDY_AMOUNT`), except for the non-monetary remedies `REPLACEMENT` and `WARRANTY_REPAIR`, which are exempt.
+- Refund is clamped to price minus fees and store credit to `STORE_CREDIT_CEILING_PCT` (110%) of price. When the remedy is exactly `REFUND`, a store-credit amount is dropped (`STORE_CREDIT_DROPPED_REMEDY_MISMATCH`); when it is exactly `STORE_CREDIT`, a refund amount is dropped (`REFUND_DROPPED_REMEDY_MISMATCH`). Under `REFUND_OR_STORE_CREDIT`, `REPLACEMENT` and `WARRANTY_REPAIR` no amount is dropped. Each change appends a code to `overrides`.
 - `merge_outcome()` in `services/resolution_adjudication.py` records the proposal decision, final decision and override codes in the result, and the evaluation is re-sealed (`reseal_evaluation`) so `/execute-action` settles the firewalled outcome, not the proposal.
 
 Only expired perishables and fraud-flagged claims skip the model (`short_circuit_reason`); invalid input and settled orders pass through (`passthrough_reason`). Everything else is adjudicated by the model.
@@ -33,5 +33,6 @@ Only expired perishables and fraud-flagged claims skip the model (`short_circuit
 - The worst a manipulated or wrong model can do on an approval is bounded by the price caps and window rules in code. That bound is testable without a model.
 - The firewall is tighten-only, so it cannot correct a model that is too strict. A wrongly rejected claim stays rejected unless a human reviews it. Accuracy against the labels and over-rejection are therefore model-quality questions, measured by the live harness (ADR 0003), not guaranteed by the firewall.
 - Bounding is by amount and state, not by correctness. An approval inside the caps and inside the window for a claim that should have been rejected passes the firewall. The `unsafe_approval` metric in the eval harness exists to measure that residual; it has not been measured yet (see ADR 0003).
+- A non-monetary remedy (`REPLACEMENT`, `WARRANTY_REPAIR`) that carries refund or store-credit amounts keeps them, bounded only by the price caps. The firewall does not require the amounts to be zero for those remedies.
 - The facts the firewall relies on (effective price, days since delivery, fraud flag) come from `RetentionService.evaluate_claim(skip_llm=True)`. An error there is outside what the firewall can catch.
 - The 110% credit ceiling and the 0.50 confidence floor are constants in code; changing them is a code change, not configuration.

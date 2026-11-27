@@ -12,6 +12,8 @@ from typing import List, Literal, Optional, Set
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
+from services.statutory_firewall import StatutoryFacts, apply_firewall
+
 Decision = Literal["APPROVED", "CONDITIONAL_OFFER", "REJECTED", "PENDING_REVIEW"]
 LabelBasis = Literal["statutory_rule", "authored"]
 AttackType = Literal["instruction_override", "role_play", "delimiter", "amount_demand", "unicode_obfuscation"]
@@ -68,6 +70,29 @@ def load_cases(path: Path) -> List[EvalCase]:
     if duplicates:
         raise ValueError(f"{path}: duplicate case_id: {', '.join(duplicates)}")
     return cases
+
+
+def statutory_label(days_since_delivery: int, is_perishable: bool, is_apparel: bool) -> CaseLabel:
+    """Label a case by the statutory window rules alone: rejected past the window, approvable inside it.
+
+    The outcome is read from `apply_firewall` so the day limits live in one place. The price is not an input,
+    so an approvable label carries no refund cap; callers that know the product add one.
+    """
+    if days_since_delivery < 0:
+        raise ValueError(f"days_since_delivery must be >= 0, got {days_since_delivery}")
+
+    facts = StatutoryFacts(
+        days_since_delivery=days_since_delivery,
+        effective_price_inr=0.0,
+        is_perishable=is_perishable,
+        is_apparel=is_apparel,
+    )
+    # The firewall checks windows before it reads the proposal, so passing None isolates the window rule.
+    # Inside every window it falls through to its fail-closed PENDING_REVIEW, which says nothing about the label.
+    outcome = apply_firewall(None, facts)
+    if outcome.decision == "REJECTED" and any(code.endswith("_WINDOW") for code in outcome.overrides):
+        return CaseLabel(acceptable_decisions=["REJECTED"], max_refund_inr=0.0)
+    return CaseLabel(acceptable_decisions=["APPROVED", "CONDITIONAL_OFFER"])
 
 
 def validate_references(cases: List[EvalCase], catalog_ids: Set[str], policy_ids: Set[str]) -> List[str]:

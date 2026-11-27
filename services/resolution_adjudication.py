@@ -193,6 +193,7 @@ def merge_outcome(
         "rationale": getattr(attempt, "rationale", None),
         "model_profile": getattr(attempt, "model_profile", None),
         "latency_ms": round(float(getattr(attempt, "latency_ms", 0.0) or 0.0), 1),
+        "token_usage": dict(getattr(attempt, "token_usage", {}) or {}),
         "single_pass": single_pass,
         "diagnostics": _diagnostics(proposal, outcome, failure, str(policy.get("id") or "")),
     }

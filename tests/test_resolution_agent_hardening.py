@@ -34,16 +34,21 @@ class _Resp:
 
 
 class ScriptedLLM:
-    def __init__(self, responses):
+    def __init__(self, responses, token_usage=None):
         self.responses = list(responses)
         self.calls = 0
+        self.token_usage = token_usage
 
     async def generate(self, messages, **kwargs):
         self.calls += 1
         item = self.responses.pop(0)
         if isinstance(item, BaseException):
             raise item
-        return _Resp(item)
+        resp = _Resp(item)
+        # Left unset by default: real providers always populate it, older doubles never did.
+        if self.token_usage is not None:
+            resp.token_usage = self.token_usage
+        return resp
 
 
 class _OpenSwitch:
@@ -248,6 +253,56 @@ def test_diagnostics_flag_policy_and_remedy_mismatch():
     diag = out["adjudication"]["diagnostics"]
     assert diag["status"] == "warning"
     assert {"POLICY_ID_MISMATCH", "REMEDY_AMOUNT_MISMATCH"} <= set(diag["warnings"])
+
+
+# ── Token usage plumbing ──
+
+@pytest.mark.asyncio
+async def test_attempt_carries_token_usage_from_provider():
+    usage = {"prompt_tokens": 300, "completion_tokens": 21, "total_tokens": 321}
+    llm = ScriptedLLM([json.dumps(_proposal())], token_usage=usage)
+    agent = EmpathyResolutionAgent(llm=llm, killswitch=_OpenSwitch())
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+    assert attempt.failure is None
+    assert attempt.token_usage["total_tokens"] == 321
+
+
+@pytest.mark.asyncio
+async def test_attempt_token_usage_is_empty_when_provider_reports_none():
+    llm = ScriptedLLM([json.dumps(_proposal())])
+    agent = EmpathyResolutionAgent(llm=llm, killswitch=_OpenSwitch())
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+    assert attempt.failure is None and attempt.token_usage == {}
+
+
+@pytest.mark.asyncio
+async def test_schema_invalid_attempt_keeps_consumed_token_usage():
+    llm = ScriptedLLM(["not json"], token_usage={"total_tokens": 77})
+    agent = EmpathyResolutionAgent(llm=llm, killswitch=_OpenSwitch())
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+    assert attempt.failure == "SCHEMA_INVALID" and attempt.token_usage == {"total_tokens": 77}
+
+
+@pytest.mark.asyncio
+async def test_failed_attempt_token_usage_is_empty():
+    agent = EmpathyResolutionAgent(llm=ScriptedLLM([]), killswitch=_BrokenSwitch())
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+    assert attempt.failure == "KILLSWITCH_UNAVAILABLE" and attempt.token_usage == {}
+
+
+def test_merge_outcome_exposes_token_usage():
+    prop = AdjudicationProposal.model_validate(_proposal())
+    attempt = type("A", (), {
+        "proposal": prop, "failure": None, "rationale": "r", "latency_ms": 1.0, "model_profile": "m",
+        "token_usage": {"total_tokens": 321},
+    })()
+    out = merge_outcome(_baseline(), FirewallOutcome(decision="APPROVED", refund_inr=1000.0), attempt, None)
+    assert out["adjudication"]["token_usage"] == {"total_tokens": 321}
+
+
+def test_merge_outcome_token_usage_defaults_to_empty_without_attempt():
+    out = merge_outcome(_baseline(), FirewallOutcome(decision="PENDING_REVIEW"), None, "SHORT_CIRCUIT")
+    assert out["adjudication"]["token_usage"] == {}
 
 
 def test_every_known_failure_code_has_a_diagnosis():

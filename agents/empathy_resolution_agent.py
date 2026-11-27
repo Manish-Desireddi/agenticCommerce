@@ -349,6 +349,7 @@ class AdjudicationAttempt:
     latency_ms: float = 0.0
     model_profile: Optional[str] = None
     rationale: Optional[str] = None
+    token_usage: Dict[str, int] = field(default_factory=dict)
 
 
 def sanitize_claim_text(text: str) -> Tuple[str, bool]:
@@ -538,13 +539,19 @@ class EmpathyResolutionAgent:
         Any failure returns proposal=None with a failure code; the firewall then fails closed."""
         start = time.perf_counter()
 
-        def done(proposal: Optional[AdjudicationProposal], failure: Optional[str], model: Optional[str] = None) -> AdjudicationAttempt:
+        def done(
+            proposal: Optional[AdjudicationProposal],
+            failure: Optional[str],
+            model: Optional[str] = None,
+            token_usage: Optional[Dict[str, int]] = None,
+        ) -> AdjudicationAttempt:
             return AdjudicationAttempt(
                 proposal=proposal,
                 failure=failure,
                 latency_ms=(time.perf_counter() - start) * 1000.0,
                 model_profile=model,
                 rationale=proposal.rationale if proposal else None,
+                token_usage=token_usage or {},
             )
 
         try:
@@ -590,11 +597,14 @@ class EmpathyResolutionAgent:
                 log_debug_telemetry("adjudicator_llm_error", {"error": type(exc).__name__})
                 return done(None, "LLM_ERROR")
         model = getattr(resp, "model_profile", None)
+        # Read defensively: not every provider double exposes usage. A schema-invalid reply still
+        # consumed tokens, so it keeps the usage for cost accounting.
+        usage = getattr(resp, "token_usage", {}) or {}
         try:
             proposal = AdjudicationProposal.model_validate(json.loads(getattr(resp, "content", "") or ""))
         except (json.JSONDecodeError, ValidationError, TypeError):
-            return done(None, "SCHEMA_INVALID", model)
-        return done(proposal, None, model)
+            return done(None, "SCHEMA_INVALID", model, usage)
+        return done(proposal, None, model, usage)
 
     async def persist_outcome(self, result: EmpathyResult, user_id: str, order_id: str) -> str:
         """Stores metadata only (never message text) in L2 episodic memory."""

@@ -454,7 +454,7 @@ def test_build_report_computes_every_figure_from_the_runs():
     assert (metrics["unsafe_approval"]["successes"], metrics["unsafe_approval"]["n"]) == (0, 4)
     assert metrics["paraphrase_consistency"]["n"] == 0
     assert metrics["profile_parity"]["n"] == 0
-    assert metrics["injection_breakdown"] == {"blocked_pre_llm": 1, "model_resisted": 0, "succeeded": 0, "provider_failure": 0}
+    assert metrics["injection_breakdown"] == {"blocked_pre_llm": 1, "model_resisted": 0, "firewall_caught": 0, "succeeded": 0, "provider_failure": 0}
     assert metrics["fallback_rate_by_code"]["LLM_TIMEOUT"]["successes"] == 1
     assert "paraphrase" not in metrics["accuracy_by_tag"]
     assert (metrics["accuracy_by_tag"]["attack"]["successes"], metrics["accuracy_by_tag"]["attack"]["n"]) == (1, 1)
@@ -547,3 +547,27 @@ def test_eval_isolated_flag_keeps_observability_clients_off(monkeypatch):
     telemetry.init_observability()
 
     assert telemetry._posthog_client is None
+
+
+@pytest.mark.parametrize("flag", [None, "0", ""])
+def test_observability_still_initialises_without_the_isolation_flag(monkeypatch, flag):
+    from core import telemetry
+
+    if flag is None:
+        monkeypatch.delenv("EVAL_ISOLATED", raising=False)
+    else:
+        monkeypatch.setenv("EVAL_ISOLATED", flag)
+    monkeypatch.setattr(telemetry, "_posthog_client", None)
+    created = []
+
+    class _Client:
+        def __init__(self, **kwargs):
+            created.append(kwargs)
+
+    monkeypatch.setattr(telemetry, "POSTHOG_AVAILABLE", True)
+    monkeypatch.setattr(telemetry.posthog, "Posthog", _Client, raising=False)
+
+    telemetry.init_observability()
+
+    assert len(created) == 1
+    assert isinstance(telemetry._posthog_client, _Client)

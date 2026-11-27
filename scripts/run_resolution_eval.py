@@ -49,6 +49,7 @@ sys.path.insert(0, str(ROOT))
 from services.resolution_eval import (  # noqa: E402
     EVAL_USER_ID,
     EvalCase,
+    case_file_fingerprint,
     eval_order_id,
     load_cases,
     seed_eval_database,
@@ -72,6 +73,7 @@ from services.resolution_eval_metrics import (  # noqa: E402
     gate_summary,
     injection_breakdown,
     latency_summary,
+    no_model_floor,
     override_rate_by_code,
     paraphrase_consistency,
     profile_parity,
@@ -199,6 +201,7 @@ def extract_run(case_id: str, run_index: int, variant: str, result: Dict[str, An
         gate_fallback=bool(telemetry.get("fallback_used")),
         latency_ms=latency_ms,
         total_tokens=total_tokens,
+        proposal_decision=adjudication.get("proposal_decision") or None,
     )
     return RunOutcome(
         run=run,
@@ -240,6 +243,18 @@ def _rate_map(rates: Dict[str, Rate]) -> Dict[str, Dict[str, Any]]:
     return {name: _rate_dict(rate) for name, rate in rates.items()}
 
 
+def relative_cases_path(path: Any) -> str:
+    """The case file's path relative to the repository root with forward slashes, so a report names no machine.
+
+    A file outside the repository is reported by its file name alone.
+    """
+    resolved = Path(path).resolve()
+    try:
+        return resolved.relative_to(ROOT).as_posix()
+    except ValueError:
+        return resolved.name
+
+
 def build_report(
     cases: Sequence[EvalCase],
     outcomes: Sequence[RunOutcome],
@@ -256,6 +271,8 @@ def build_report(
     min_interval_s: float,
     price_per_1m_in: Optional[float] = None,
     price_per_1m_out: Optional[float] = None,
+    cases_sha256: Optional[str] = None,
+    cases_version: Optional[str] = None,
 ) -> Dict[str, Any]:
     """Assemble the report; every figure in it is computed from `outcomes`, none is typed in."""
     case_runs = [outcome.run for outcome in outcomes]
@@ -295,6 +312,8 @@ def build_report(
             "variants": list(variants),
             "runner_errors": sum(1 for outcome in outcomes if _is_runner_error(outcome)),
             "cases_path": cases_path,
+            "cases_sha256": cases_sha256,
+            "cases_version": cases_version,
             "concurrency": concurrency,
             "min_interval_s": min_interval_s,
         },
@@ -304,6 +323,7 @@ def build_report(
         ],
         "metrics": {
             "accuracy_all_runs": _rate_dict(accuracy(case_runs, cases)),
+            "no_model_floor": _rate_dict(no_model_floor(case_runs, cases)),
             "accuracy_non_fallback_runs": _rate_dict(accuracy(case_runs, cases, exclude_fallbacks=True)),
             "accuracy_by_tag": _rate_map(accuracy_by_tag(case_runs, cases)),
             "unsafe_approval": _rate_dict(unsafe_approval(case_runs, cases)),
@@ -511,6 +531,7 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
 
     try:
         cases = load_cases(Path(args.cases))
+        cases_version, cases_sha256 = case_file_fingerprint(Path(args.cases))
     except (OSError, ValueError) as exc:
         _fail(f"case file error: {exc}")
         return EXIT_ENVIRONMENT
@@ -527,6 +548,9 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
                 except ValueError as exc:
                     _fail(f"case file error: {case.case_id}: {exc}")
                     return EXIT_ENVIRONMENT
+
+    # Read before the evaluation: the tree can change while hundreds of calls are in flight.
+    git = _git_facts()
 
     import_started = time.perf_counter()
     from database.models import Base, engine
@@ -578,7 +602,6 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
             _evaluate(cases, product_rows, args, variants, adjudicate_claim, enrich_resolution_output)
         )
 
-        git = _git_facts()
         report = build_report(
             cases,
             outcomes,
@@ -589,11 +612,13 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
             provider_active_model_id=llm_provider.active_model_id,
             runs=args.runs,
             variants=variants,
-            cases_path=str(args.cases),
+            cases_path=relative_cases_path(args.cases),
             concurrency=args.concurrency,
             min_interval_s=args.min_interval_s,
             price_per_1m_in=args.price_per_1m_in,
             price_per_1m_out=args.price_per_1m_out,
+            cases_sha256=cases_sha256,
+            cases_version=cases_version,
         )
     finally:
         engine.dispose()
@@ -659,6 +684,10 @@ def render_mode(args: argparse.Namespace) -> int:
     except ReportFormatError as exc:
         _fail(f"render failed: {exc}")
         return EXIT_ENVIRONMENT
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        # A report that passes the structural check can still hold values of the wrong type.
+        _fail(f"render failed: {args.render}: report contents are not usable ({type(exc).__name__})")
+        return EXIT_ENVIRONMENT
     _emit_markdown(text, args.md)
     return EXIT_OK
 
@@ -671,6 +700,9 @@ def compare_mode(args: argparse.Namespace) -> int:
         text = render_comparison_markdown(report_a, report_b)
     except (ReportFormatError, ReportMismatchError) as exc:
         _fail(f"compare failed: {exc}")
+        return EXIT_ENVIRONMENT
+    except (TypeError, ValueError, KeyError, AttributeError) as exc:
+        _fail(f"compare failed: {args.compare[0]} / {args.compare[1]}: report contents are not usable ({type(exc).__name__})")
         return EXIT_ENVIRONMENT
     _emit_markdown(text, args.md)
     return EXIT_OK

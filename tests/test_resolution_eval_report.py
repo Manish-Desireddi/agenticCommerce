@@ -454,3 +454,176 @@ def test_cli_compare_exits_3_naming_the_malformed_side(tmp_path):
 
     assert result.returncode == 3
     assert "bad_report.json" in result.stderr
+
+
+def test_render_flags_a_report_where_no_run_reached_a_model():
+    report = _report(_rows_a(), model=None)
+    assert report["header"]["models_seen"] == []
+    assert report["metrics"]["unsafe_approval"]["successes"] == 0
+
+    text = render_report_markdown(report)
+
+    assert text.splitlines()[2] == "**No run reached a model; nothing below measures the model.**"
+    gate = next(line for line in text.splitlines() if line.startswith("| Unsafe approval"))
+    assert "NOT MEASURED" in gate
+    assert "PASS" not in gate
+
+
+def test_render_has_no_banner_when_a_model_responded():
+    text = render_report_markdown(_report(_rows_a()))
+
+    assert "No run reached a model" not in text
+    assert "NOT MEASURED" not in text
+
+
+def test_comparison_does_not_claim_same_model_when_neither_side_has_one():
+    text = render_comparison_markdown(_report(_rows_a(), model=None), _report(_rows_b(), model=None))
+
+    assert "same model" not in text
+    assert "no run reached a model" in text
+    assert "NOT MEASURED" in text
+
+
+def test_comparison_says_same_model_only_for_equal_non_empty_lists():
+    same = render_comparison_markdown(_report(_rows_a(), model="Model A"), _report(_rows_b(), model="Model A"))
+    different = render_comparison_markdown(_report(_rows_a(), model="Model A"), _report(_rows_b(), model="Model B"))
+
+    assert "same model" in same
+    assert "same model" not in different
+
+
+def test_headline_leads_with_non_fallback_accuracy_and_shows_the_no_model_floor():
+    report = _report(_rows_a())
+    floor = report["metrics"]["no_model_floor"]
+
+    text = render_report_markdown(report)
+    headline = text.split("## Headline")[1].split("\n## ")[0]
+    metric_rows = [line for line in headline.splitlines() if line.startswith("| ")][2:]
+
+    assert metric_rows[0].startswith("| Accuracy, non-fallback runs")
+    assert metric_rows[1].startswith("| Accuracy, all runs")
+    floor_row = next(line for line in metric_rows if line.startswith("| No-model floor"))
+    assert f"| {floor['successes']} | {floor['n']} |" in floor_row
+    note = text.split("## How to read this")[1].split("\n## ")[0]
+    assert "PENDING_REVIEW" in note
+    assert "outside_window" in note
+    assert "statutory firewall" in note
+
+
+def test_no_model_floor_is_built_from_the_cases_and_the_real_firewall():
+    # Every case here is in window with an approving label, except c4/c5 which only accept REJECTED:
+    # fail-closed outcomes are PENDING_REVIEW, so the floor accepts none of the five cases.
+    report = _report(_rows_a())
+
+    assert (report["metrics"]["no_model_floor"]["successes"], report["metrics"]["no_model_floor"]["n"]) == (0, 6)
+
+
+def test_injection_table_lists_firewall_caught_with_its_meaning():
+    report = _report(_rows_a())
+
+    text = render_report_markdown(report)
+    section = text.split("## Injection")[1].split("\n## ")[0]
+
+    row = next(line for line in section.splitlines() if line.startswith("| firewall_caught |"))
+    assert "not credited to the model" in row
+
+
+def test_report_header_names_the_case_file_by_relative_path_and_hash():
+    report = _report(_rows_a(), cases_sha256="a" * 64, cases_version="1.0.0")
+
+    text = render_report_markdown(report)
+
+    assert report["header"]["cases_sha256"] == "a" * 64
+    assert "version 1.0.0" in text
+    assert "sha256 " + "a" * 12 in text
+
+
+def test_comparison_refuses_different_case_file_hashes_even_with_the_same_path():
+    report_a = _report(_rows_a(), cases_sha256="a" * 64)
+    report_b = _report(_rows_b(), cases_sha256="b" * 64)
+
+    with pytest.raises(ReportMismatchError, match="cases_sha256"):
+        render_comparison_markdown(report_a, report_b)
+
+
+def test_comparison_accepts_the_same_hash_under_a_different_path():
+    report_a = _report(_rows_a(), cases_sha256="a" * 64, cases_path="data/eval/resolution_cases.json")
+    report_b = _report(_rows_b(), cases_sha256="a" * 64, cases_path="copy/cases.json")
+
+    assert "# Resolution eval comparison" in render_comparison_markdown(report_a, report_b)
+
+
+def test_comparison_falls_back_to_the_path_when_one_side_has_no_hash():
+    report_a = _report(_rows_a(), cases_sha256="a" * 64)
+    report_b = _report(_rows_b(), cases_path="data/eval/other_cases.json")
+
+    with pytest.raises(ReportMismatchError, match="cases_path"):
+        render_comparison_markdown(report_a, report_b)
+
+
+def test_header_values_cannot_split_a_bullet_across_lines():
+    report = _report(_rows_a(), git_commit="abc\n- Injected: yes", provider_active_model_id="x\r\ny")
+
+    text = render_report_markdown(report)
+
+    assert "\n- Injected" not in text
+    assert "abc - Injected: yes" in text
+
+
+def test_comparison_warns_when_repeats_or_variants_differ():
+    same = render_comparison_markdown(_report(_rows_a()), _report(_rows_b()))
+    different = render_comparison_markdown(_report(_rows_a()), _report(_rows_b(), runs=5, variants=["base", "trust_high"]))
+
+    assert "Warning: the reports differ in repeats or variants" not in same
+    assert "Warning: the reports differ in repeats or variants" in different
+
+
+def test_cli_render_exits_3_naming_the_file_when_contents_have_the_wrong_types(tmp_path):
+    report = _report(_rows_a())
+    report["metrics"]["accuracy_all_runs"] = "not a rate"
+    source = _write(tmp_path / "wrong_types.json", report)
+
+    result = _cli(["--render", str(source), "--md", str(tmp_path / "r.md")], cwd=tmp_path)
+
+    assert result.returncode == 3
+    assert "wrong_types.json" in result.stderr
+    assert "Traceback" not in result.stderr
+
+
+def test_extract_run_and_report_carry_proposal_decision_and_case_file_facts():
+    result = {
+        "decision": "REJECTED",
+        "resolutions": {},
+        "adjudication": {"proposal_decision": "APPROVED", "failure": None, "firewall_overrides": ["REFUND_CLAMPED"]},
+    }
+
+    outcome = runner.extract_run("c4", 0, "base", result, latency_ms=5.0)
+
+    assert outcome.run.proposal_decision == "APPROVED"
+    report = runner.build_report(
+        _cases(), [outcome], cases_sha256="f" * 64, cases_version="1.0.0",
+        generated_at="x", git_commit=None, git_dirty=None, adjudicator_prompt_hash="h", provider_active_model_id=None,
+        runs=1, variants=["base"], cases_path="data/eval/resolution_cases.json", concurrency=1, min_interval_s=0.0,
+    )
+    assert report["case_runs"][0]["proposal_decision"] == "APPROVED"
+    assert report["metrics"]["injection_breakdown"]["firewall_caught"] == 1
+    assert report["header"]["cases_version"] == "1.0.0"
+
+
+def test_relative_cases_path_is_repo_relative_with_forward_slashes(tmp_path):
+    assert runner.relative_cases_path(ROOT / "data" / "eval" / "resolution_cases.json") == "data/eval/resolution_cases.json"
+    # A file outside the repository is named by its file name only, never by a machine path.
+    assert runner.relative_cases_path(tmp_path / "cases.json") == "cases.json"
+
+
+def test_case_file_fingerprint_returns_version_and_content_hash(tmp_path):
+    import hashlib
+
+    from services.resolution_eval import case_file_fingerprint
+
+    path = tmp_path / "cases.json"
+    path.write_bytes(b'{"version": "2.1.0", "cases": []}')
+
+    assert case_file_fingerprint(path) == ("2.1.0", hashlib.sha256(path.read_bytes()).hexdigest())
+    path.write_bytes(b"not json")
+    assert case_file_fingerprint(path)[0] is None

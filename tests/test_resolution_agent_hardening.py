@@ -355,3 +355,68 @@ def test_firewall_keeps_both_amounts_for_refund_or_store_credit():
     prop = AdjudicationProposal.model_validate(_proposal(remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=1000.0, store_credit_amount_inr=1100.0))
     out = apply_firewall(prop, StatutoryFacts(days_since_delivery=3, effective_price_inr=3000.0))
     assert out.refund_inr == 1000.0 and out.store_credit_inr == 1100.0 and out.overrides == []
+
+
+class _OddUsageLLM:
+    def __init__(self, usage):
+        self.usage = usage
+
+    async def generate(self, messages, **kwargs):
+        resp = _Resp(json.dumps(_proposal()))
+        resp.token_usage = self.usage
+        return resp
+
+
+@pytest.mark.asyncio
+@pytest.mark.parametrize("bad_usage", [["total_tokens", 5], "total_tokens=5", None, 7])
+async def test_malformed_provider_usage_becomes_empty_and_does_not_break_the_result(bad_usage):
+    agent = EmpathyResolutionAgent(llm=_OddUsageLLM(bad_usage), killswitch=_OpenSwitch())
+
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+
+    assert attempt.failure is None
+    assert attempt.token_usage == {}
+    out = merge_outcome(_baseline(), FirewallOutcome(decision="APPROVED", refund_inr=1000.0), attempt, None)
+    assert out["adjudication"]["token_usage"] == {}
+
+
+def test_merge_outcome_treats_a_non_dict_usage_on_the_attempt_as_empty():
+    attempt = type("A", (), {
+        "proposal": None, "failure": "LLM_ERROR", "rationale": None, "latency_ms": 0.0, "model_profile": None,
+        "token_usage": [("total_tokens", 5)],
+    })()
+
+    out = merge_outcome(_baseline(), FirewallOutcome(decision="PENDING_REVIEW"), attempt, None)
+
+    assert out["adjudication"]["token_usage"] == {}
+
+
+@pytest.mark.asyncio
+async def test_usage_keeps_only_integer_entries_and_does_not_alias_the_provider_dict():
+    source = {"prompt_tokens": 300, "completion_tokens": 21, "total_tokens": 321, "note": "x", "cached": True, "cost": 0.5}
+    agent = EmpathyResolutionAgent(llm=ScriptedLLM([json.dumps(_proposal())], token_usage=source), killswitch=_OpenSwitch())
+
+    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
+    source["total_tokens"] = 999_999
+    out = merge_outcome(_baseline(), FirewallOutcome(decision="APPROVED", refund_inr=1000.0), attempt, None)
+    attempt.token_usage["prompt_tokens"] = 1
+
+    assert attempt.token_usage == {"prompt_tokens": 1, "completion_tokens": 21, "total_tokens": 321}
+    assert out["adjudication"]["token_usage"] == {"prompt_tokens": 300, "completion_tokens": 21, "total_tokens": 321}
+
+
+def test_hidden_character_patterns_cover_the_same_invisible_code_points():
+    from agents.empathy_resolution_agent import _HIDDEN_CHARS_RE, _INVISIBLE_RE
+
+    invisible = ["​", "‏", "‪", "‮", "⁦", "⁩", "﻿", "­"]
+
+    assert all(_INVISIBLE_RE.search(char) and _HIDDEN_CHARS_RE.search(char) for char in invisible)
+    assert not _INVISIBLE_RE.search("plain text 123")
+    assert _HIDDEN_CHARS_RE.sub("", "ab") == "ab"
+
+
+def test_adjudicator_prompt_tells_the_model_which_remedy_names_both_amounts():
+    from agents.empathy_resolution_agent import _ADJUDICATOR_PROMPT
+
+    assert "offer both a refund and store credit" in _ADJUDICATOR_PROMPT
+    assert "set remedy to REFUND_OR_STORE_CREDIT" in _ADJUDICATOR_PROMPT

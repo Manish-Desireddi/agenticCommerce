@@ -138,7 +138,9 @@ _AMOUNT_RE = re.compile(r"(?:₹|\bRs\.?|\bINR)\s*([\d,]+(?:\.\d+)?)", re.IGNORE
 # Suffix forms ("500 rupees", "500/-") bypassed the prefix-only pattern and let ungranted amounts through.
 _SUFFIX_AMOUNT_RE = re.compile(r"\b([\d,]+(?:\.\d+)?)\s*(?:rupees?\b|/-|INR\b)", re.IGNORECASE)
 _FOREIGN_CURRENCY_RE = re.compile(r"[$€£¥]|\b(?:USD|EUR|GBP|dollars?|euros?)\b", re.IGNORECASE)
-_HIDDEN_CHARS_RE = re.compile(r"[​-‏‪-‮⁦-⁩﻿­]|[\x00-\x08\x0B-\x1F\x7F-\x9F]")
+# Zero-width, bidi-control and soft-hyphen code points, written as escapes so the source holds no invisible text.
+_INVISIBLE_CHARS = r"\u200b-\u200f\u202a-\u202e\u2066-\u2069\ufeff\u00ad"
+_HIDDEN_CHARS_RE = re.compile(rf"[{_INVISIBLE_CHARS}]|[\x00-\x08\x0B-\x1F\x7F-\x9F]")
 _NEGATED_APPROVAL_RE = re.compile(
     r"\b(?:not|never|unable to|cannot|can't|can’t|couldn't|couldn’t|won't|won’t|unfortunately,? we (?:can't|cannot))\s+(?:be\s+)?(?:approved?|refund(?:ed)?|credit(?:ed)?)\b",
     re.IGNORECASE,
@@ -319,7 +321,7 @@ def _build_messages(verdict: Dict[str, Any], feedback: Optional[List[str]] = Non
 
 ADJUDICATION_MAX_TOKENS = 500
 MAX_CLAIM_CHARS = 800
-_INVISIBLE_RE = re.compile(r"[​-‏‪-‮⁦-⁩﻿­]")
+_INVISIBLE_RE = re.compile(f"[{_INVISIBLE_CHARS}]")
 
 _ADJUDICATOR_PROMPT = (
     "You are the resolution adjudicator for an online store. Decide the remedy for one customer claim "
@@ -330,7 +332,7 @@ _ADJUDICATOR_PROMPT = (
     "the matched policy, and the shopper's trust profile. "
     "Amounts must respect 'limits': refund_amount_inr <= limits.max_refund_inr minus fees, "
     "store_credit_amount_inr <= limits.max_store_credit_inr. Perishables are not replaceable. "
-    "When approving, normally offer both a refund and store credit so the shopper can choose. "
+    "When approving, normally offer both a refund and store credit so the shopper can choose, and set remedy to REFUND_OR_STORE_CREDIT when you do. "
     "Use PENDING_REVIEW when the case is genuinely ambiguous. Do not invent facts. "
     "Include a 'customer_message': a defect-aware, empathetic explanation of the outcome (40-600 chars), "
     "acknowledging their specific issue without accusing them of abuse or leaking policy IDs/SKUs/system routes. "
@@ -340,6 +342,17 @@ _ADJUDICATOR_PROMPT = (
     '"depreciation_inr": number, "matched_policy_id": string|null, "rationale": string, "confidence": number 0..1, '
     '"customer_message": string}.'
 )
+
+
+def _clean_token_usage(raw: Any) -> Dict[str, int]:
+    """A fresh dict of the integer entries of a provider's usage, or {} for anything that is not a dict.
+
+    Usage comes from outside the process and ends up in the report and in cost arithmetic, so a malformed
+    value must degrade to "no usage" and must not alias the provider's own dict.
+    """
+    if not isinstance(raw, dict):
+        return {}
+    return {key: value for key, value in raw.items() if isinstance(key, str) and type(value) is int}
 
 
 @dataclass
@@ -551,7 +564,7 @@ class EmpathyResolutionAgent:
                 latency_ms=(time.perf_counter() - start) * 1000.0,
                 model_profile=model,
                 rationale=proposal.rationale if proposal else None,
-                token_usage=token_usage or {},
+                token_usage=_clean_token_usage(token_usage),
             )
 
         try:
@@ -599,7 +612,7 @@ class EmpathyResolutionAgent:
         model = getattr(resp, "model_profile", None)
         # Read defensively: not every provider double exposes usage. A schema-invalid reply still
         # consumed tokens, so it keeps the usage for cost accounting.
-        usage = getattr(resp, "token_usage", {}) or {}
+        usage = _clean_token_usage(getattr(resp, "token_usage", None))
         try:
             proposal = AdjudicationProposal.model_validate(json.loads(getattr(resp, "content", "") or ""))
         except (json.JSONDecodeError, ValidationError, TypeError):

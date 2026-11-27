@@ -5,11 +5,12 @@ to pick any defensible remedy inside the statutory envelope, and the harness sco
 """
 from __future__ import annotations
 
+import hashlib
 import json
 from collections import Counter
 from datetime import datetime, timedelta
 from pathlib import Path
-from typing import Any, Dict, List, Literal, Optional, Sequence, Set
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set, Tuple
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -71,6 +72,20 @@ def load_cases(path: Path) -> List[EvalCase]:
     if duplicates:
         raise ValueError(f"{path}: duplicate case_id: {', '.join(duplicates)}")
     return cases
+
+
+def case_file_fingerprint(path: Path) -> Tuple[Optional[str], str]:
+    """Return the file's `version` (None when absent or not a string) and the sha256 of its bytes.
+
+    `load_cases` validates the cases and drops the version; the hash is what tells two reports whether they
+    were scored on the same file, whatever it was called or wherever it lived.
+    """
+    data = Path(path).read_bytes()
+    try:
+        version = json.loads(data.decode("utf-8")).get("version")
+    except (UnicodeDecodeError, ValueError, AttributeError):
+        version = None
+    return (version if isinstance(version, str) else None), hashlib.sha256(data).hexdigest()
 
 
 def statutory_label(days_since_delivery: int, is_perishable: bool, is_apparel: bool) -> CaseLabel:

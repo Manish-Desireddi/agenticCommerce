@@ -89,6 +89,11 @@ def _customer_text(decision: str, title: str, outcome: FirewallOutcome) -> str:
     return f"We're sorry, your claim for {title} could not be approved because {phrase}."
 
 
+def _usage_copy(usage: Any) -> Dict[str, Any]:
+    # A copy, so later changes to the attempt's dict cannot reach the result; non-dicts count as no usage.
+    return dict(usage) if isinstance(usage, dict) else {}
+
+
 def merge_outcome(
     baseline: Dict[str, Any],
     outcome: FirewallOutcome,
@@ -193,7 +198,7 @@ def merge_outcome(
         "rationale": getattr(attempt, "rationale", None),
         "model_profile": getattr(attempt, "model_profile", None),
         "latency_ms": round(float(getattr(attempt, "latency_ms", 0.0) or 0.0), 1),
-        "token_usage": dict(getattr(attempt, "token_usage", {}) or {}),
+        "token_usage": _usage_copy(getattr(attempt, "token_usage", None)),
         "single_pass": single_pass,
         "diagnostics": _diagnostics(proposal, outcome, failure, str(policy.get("id") or "")),
     }

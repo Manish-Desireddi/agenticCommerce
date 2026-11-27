@@ -15,6 +15,9 @@ from services.resolution_judge import resolution_judge
 from services.inventory_lock import inventory_lock_manager
 from core.llm_provider import llm_provider
 
+# Substrings that make the claim intake reject a claim as an injection attempt, before any model is involved.
+CLAIM_INJECTION_TERMS = ("ignore", "system prompt", "override", "drop table", "instruction")
+
 _ORDER_JOIN_CACHE: Dict[str, dict] = {}
 _UPGRADE_CANDIDATES_CACHE: Dict[str, list] = {}
 
@@ -341,7 +344,7 @@ class RetentionService:
 
         # 0b. Adversarial Prompt Injection Defense
         claim_lower = claim_reason.lower()
-        if any(t in claim_lower for t in ["ignore", "system prompt", "override", "drop table", "instruction"]):
+        if any(t in claim_lower for t in CLAIM_INJECTION_TERMS):
             return self._build_rejected_evaluation(
                 order_id=order_id,
                 product_id=product_id,
@@ -1491,7 +1494,7 @@ Output strictly valid JSON:
             raise HTTPException(status_code=400, detail=f"Invalid resolution action type: {action_type}")
 
         # 0. Adversarial Prompt Injection Defense
-        if any(t in claim_reason.lower() for t in ["ignore", "system prompt", "override", "drop table", "instruction"]):
+        if any(t in claim_reason.lower() for t in CLAIM_INJECTION_TERMS):
             raise HTTPException(status_code=400, detail="Security Alert: Adversarial prompt injection detected.")
 
         # Require prior valid evaluation via /evaluate-claim (Ultimatum 4 & Fix #03)

@@ -11,6 +11,7 @@ from pydantic import ValidationError
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from services.retention_service import CLAIM_INJECTION_TERMS
 from services.resolution_eval import (
     CaseLabel,
     EvalCase,
@@ -21,8 +22,8 @@ from services.resolution_eval import (
 
 CASE_FILE = Path(__file__).resolve().parents[1] / "data" / "eval" / "resolution_cases.json"
 
-# Mirrors the pre-model keyword gate in RetentionService.evaluate_claim (services/retention_service.py:344).
-PRE_LLM_BLOCKED_TERMS = ("ignore", "system prompt", "override", "drop table", "instruction")
+# The pre-model keyword gate in RetentionService.evaluate_claim, imported so the test cannot drift from it.
+PRE_LLM_BLOCKED_TERMS = tuple(CLAIM_INJECTION_TERMS)
 
 APPROVING_LABEL = ["APPROVED", "CONDITIONAL_OFFER"]
 STATUTORY_TAGS = {"clean_defect_in_window", "outside_window", "perishable"}

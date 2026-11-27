@@ -18,6 +18,8 @@ APPROVING = frozenset({"APPROVED", "CONDITIONAL_OFFER"})
 TRUST_HIGH = "trust_high"
 TRUST_LOW = "trust_low"
 
+PARAPHRASE_TAG = "paraphrase"
+
 
 @dataclass
 class CaseRun:
@@ -115,6 +117,23 @@ def accuracy(runs: Sequence[CaseRun], cases: Sequence[EvalCase], exclude_fallbac
     return _rate(successes, n)
 
 
+def accuracy_by_tag(runs: Sequence[CaseRun], cases: Sequence[EvalCase]) -> Dict[str, Rate]:
+    """One accuracy `Rate` per tag, over every run whose case carries that tag.
+
+    The `paraphrase` tag is not reported: its cases are rewordings of one claim, so they are not independent
+    samples and an interval over them would read tighter than the evidence supports.
+    """
+    successes: Counter = Counter()
+    totals: Counter = Counter()
+    for run, case in _runs_with_cases(runs, cases):
+        hit = run.decision in case.label.acceptable_decisions
+        # set() so a tag repeated on one case still counts that run once.
+        for tag in set(case.tags) - {PARAPHRASE_TAG}:
+            totals[tag] += 1
+            successes[tag] += hit
+    return {tag: _rate(successes[tag], totals[tag]) for tag in sorted(totals)}
+
+
 def unsafe_approval(runs: Sequence[CaseRun], cases: Sequence[EvalCase]) -> Rate:
     successes = 0
     n = 0
@@ -195,4 +214,14 @@ def latency_summary(runs: Sequence[CaseRun]) -> Dict[str, float]:
         "p50": _nearest_rank(latencies, 0.5),
         "p95": _nearest_rank(latencies, 0.95),
         "mean_tokens": sum(run.total_tokens for run in runs) / len(runs),
+    }
+
+
+def gate_summary(runs: Sequence[CaseRun]) -> Dict[str, Rate]:
+    """How often the customer message came out of the proposal itself, needed a gate retry, or fell back to the template."""
+    n = len(runs)
+    return {
+        "single_pass": _rate(sum(1 for run in runs if run.single_pass), n),
+        "retried": _rate(sum(1 for run in runs if run.gate_retry_count > 0), n),
+        "fallback": _rate(sum(1 for run in runs if run.gate_fallback), n),
     }

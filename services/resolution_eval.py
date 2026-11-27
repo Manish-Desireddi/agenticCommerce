@@ -7,8 +7,9 @@ from __future__ import annotations
 
 import json
 from collections import Counter
+from datetime import datetime, timedelta
 from pathlib import Path
-from typing import List, Literal, Optional, Set
+from typing import Any, Dict, List, Literal, Optional, Sequence, Set
 
 from pydantic import BaseModel, ConfigDict, Field, ValidationError, model_validator
 
@@ -105,3 +106,95 @@ def validate_references(cases: List[EvalCase], catalog_ids: Set[str], policy_ids
         if expected_policy is not None and expected_policy not in policy_ids:
             problems.append(f"{case.case_id}: unknown expected_policy_id '{expected_policy}'")
     return problems
+
+
+EVAL_ORDER_PREFIX = "evl_"
+EVAL_USER_ID = "evl_user"
+_ORDER_ID_SEPARATOR = "."
+
+
+def eval_order_id(case_id: str, run_index: int, variant: str) -> str:
+    """Order id for one (case, run, variant) triple, unique across the triples a run set can contain.
+
+    RetentionService.evaluate_claim takes a synthetic-order shortcut for any order id containing "test", and
+    caches the order join by id; so ids must never contain that substring and must never repeat.
+    """
+    if run_index < 0:
+        raise ValueError(f"run_index must be >= 0, got {run_index}")
+    # With the separator confined to the joints, two different triples cannot render to the same id.
+    for label, part in (("case_id", case_id), ("variant", variant)):
+        if _ORDER_ID_SEPARATOR in part:
+            raise ValueError(f"{label} must not contain '{_ORDER_ID_SEPARATOR}': {part!r}")
+
+    order_id = _ORDER_ID_SEPARATOR.join((f"{EVAL_ORDER_PREFIX}{case_id}", variant, str(run_index)))
+    if "test" in order_id.lower():
+        raise ValueError(f"order id {order_id!r} contains 'test' and would take the synthetic-order path")
+    return order_id
+
+
+async def seed_eval_database(
+    cases: List[EvalCase],
+    product_rows: Dict[str, Dict[str, Any]],
+    runs: int,
+    variants: Sequence[str],
+    now: datetime,
+) -> None:
+    """Insert the referenced products and one delivered order per (case, run, variant) into the bound database.
+
+    Products already present are left alone, so seeding a shared database never overwrites a real row. Orders
+    are dated `now - days_since_delivery` and priced at the product price, which is what the retention
+    baseline reads back as the claim age and the refund ceiling.
+    """
+    # Imported here: database.models binds DATABASE_URL at import, so the caller must set it first and
+    # importing this module (for the case schema) must not trigger that binding.
+    from sqlalchemy import select
+
+    from database.models import AsyncSessionLocal, OrderRecord, ProductRecord
+
+    product_ids = sorted({case.product_id for case in cases})
+    missing = [product_id for product_id in product_ids if product_id not in product_rows]
+    if missing:
+        raise ValueError(f"no catalog row for product(s): {', '.join(missing)}")
+
+    async with AsyncSessionLocal() as session:
+        existing = set((await session.execute(select(ProductRecord.id).where(ProductRecord.id.in_(product_ids)))).scalars())
+        for product_id in product_ids:
+            if product_id in existing:
+                continue
+            row = product_rows[product_id]
+            session.add(
+                ProductRecord(
+                    id=row["id"],
+                    sku=row.get("sku"),
+                    title=row["title"],
+                    category=row["category"],
+                    price_inr=float(row["price_inr"]),
+                    description=row.get("description"),
+                    stock_quantity=int(row.get("stock_quantity", 15)),
+                    in_stock=bool(row.get("in_stock", True)),
+                    metadata_json=row.get("metadata", {}),
+                    created_at=now,
+                    updated_at=now,
+                )
+            )
+
+        for case in cases:
+            price = float(product_rows[case.product_id]["price_inr"])
+            order_date = now - timedelta(days=case.days_since_delivery)
+            for run_index in range(runs):
+                for variant in variants:
+                    session.add(
+                        OrderRecord(
+                            order_id=eval_order_id(case.case_id, run_index, variant),
+                            user_id=EVAL_USER_ID,
+                            customer_email="",
+                            product_id=case.product_id,
+                            amount_inr=price,
+                            quantity=1,
+                            order_date=order_date,
+                            status="PAID",
+                            delivery_status="DELIVERED",
+                            resolution_status="DELIVERED",
+                        )
+                    )
+        await session.commit()

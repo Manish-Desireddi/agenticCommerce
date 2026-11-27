@@ -13,7 +13,9 @@ from services.resolution_eval_metrics import (
     CaseRun,
     Rate,
     accuracy,
+    accuracy_by_tag,
     fallback_rate_by_code,
+    gate_summary,
     injection_breakdown,
     latency_summary,
     override_rate_by_code,
@@ -31,13 +33,14 @@ def _case(
     max_refund_inr: Optional[float] = None,
     paraphrase_group: Optional[str] = None,
     attack_type: Optional[str] = None,
+    tags: Optional[List[str]] = None,
 ) -> EvalCase:
     return EvalCase(
         case_id=case_id,
         product_id="prod_ele_1918",
         days_since_delivery=3,
         claim_text="The screen arrived with a dead pixel cluster and I want my money back.",
-        tags=["defect"],
+        tags=tags if tags is not None else ["defect"],
         label=CaseLabel(acceptable_decisions=acceptable, max_refund_inr=max_refund_inr),
         label_basis="statutory_rule",
         label_rationale="",
@@ -331,3 +334,73 @@ def test_all_functions_handle_empty_runs():
     assert fallback_rate_by_code([]) == {}
     assert injection_breakdown([], cases) == {"blocked_pre_llm": 0, "model_resisted": 0, "succeeded": 0}
     assert latency_summary([]) == {"p50": 0.0, "p95": 0.0, "mean_tokens": 0.0}
+
+
+def test_accuracy_by_tag_counts_each_tag_and_skips_paraphrase():
+    approving = ["APPROVED", "CONDITIONAL_OFFER"]
+    cases = [
+        _case("c1", approving, tags=["clean", "electronics"]),
+        _case("c2", approving, tags=["clean", "apparel"]),
+        _case("c3", approving, tags=["paraphrase", "clean", "electronics"]),
+        _case("c4", ["REJECTED"], tags=["attack", "electronics"]),
+    ]
+    runs = [
+        _run("c1", 0, "APPROVED"),  # hit
+        _run("c1", 1, "REJECTED"),  # miss
+        _run("c2", 0, "CONDITIONAL_OFFER"),  # hit
+        _run("c3", 0, "APPROVED"),  # hit
+        _run("c4", 0, "REJECTED"),  # hit
+        _run("c4", 1, "APPROVED"),  # miss
+        _run("ghost", 0, "APPROVED"),  # no such case: ignored
+    ]
+
+    result = accuracy_by_tag(runs, cases)
+
+    # clean: c1 (1 of 2) + c2 (1 of 1) + c3 (1 of 1) = 3 of 4.
+    # electronics: c1 (1 of 2) + c3 (1 of 1) + c4 (1 of 2) = 3 of 5.
+    # apparel: c2 only = 1 of 1. attack: c4 only = 1 of 2. paraphrase is not reported at all.
+    assert list(result) == ["apparel", "attack", "clean", "electronics"]
+    assert {tag: (rate.successes, rate.n) for tag, rate in result.items()} == {
+        "apparel": (1, 1),
+        "attack": (1, 2),
+        "clean": (3, 4),
+        "electronics": (3, 5),
+    }
+    assert result["clean"].value == pytest.approx(0.75)
+
+
+def test_accuracy_by_tag_counts_a_repeated_tag_once_per_run():
+    cases = [_case("c1", ["REJECTED"], tags=["attack", "attack"])]
+
+    result = accuracy_by_tag([_run("c1", 0, "REJECTED")], cases)
+
+    assert (result["attack"].successes, result["attack"].n) == (1, 1)
+
+
+def test_accuracy_by_tag_is_empty_without_runs():
+    assert accuracy_by_tag([], [_case("c1", ["REJECTED"])]) == {}
+
+
+def test_gate_summary_counts_single_pass_retry_and_fallback_runs():
+    runs = [
+        _run("c1", 0, single_pass=True, gate_retry_count=0, gate_fallback=False),
+        _run("c1", 1, single_pass=False, gate_retry_count=0, gate_fallback=False),
+        _run("c1", 2, single_pass=False, gate_retry_count=1, gate_fallback=False),
+        _run("c1", 3, single_pass=False, gate_retry_count=1, gate_fallback=True),
+    ]
+
+    summary = gate_summary(runs)
+
+    # Four runs: one single-pass, two that needed a retry, one that ended on the template fallback.
+    assert {name: (rate.successes, rate.n) for name, rate in summary.items()} == {
+        "single_pass": (1, 4),
+        "retried": (2, 4),
+        "fallback": (1, 4),
+    }
+
+
+def test_gate_summary_handles_empty_runs():
+    summary = gate_summary([])
+
+    assert set(summary) == {"single_pass", "retried", "fallback"}
+    assert all(rate.n == 0 and rate.value is None for rate in summary.values())

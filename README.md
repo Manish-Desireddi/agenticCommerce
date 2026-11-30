@@ -74,7 +74,7 @@ graph TD
 
 ## Resolution agent evaluation
 
-The resolution adjudicator is scored on a live model against a labelled case set (`data/eval/resolution_cases.json`). The harness is a script, not a pytest test, because `tests/conftest.py` mocks the LLM provider for every pytest test and the point is to measure the model production would call. Design rationale: [ADR 0001](docs/adr/0001-llm-proposes-firewall-disposes.md), [ADR 0002](docs/adr/0002-fail-closed-to-review.md), [ADR 0003](docs/adr/0003-live-eval-outside-pytest.md). The ADRs are reconstructed from the code after the fact.
+The resolution adjudicator is scored on a live model against a labelled case set (`data/eval/resolution_cases.json`). The harness is a script, not a pytest test, because `tests/conftest.py` mocks the LLM provider for every pytest test and the point is to measure the model production would call.
 
 ### Trust boundaries
 

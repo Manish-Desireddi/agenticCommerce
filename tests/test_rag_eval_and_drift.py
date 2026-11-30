@@ -134,7 +134,12 @@ def test_zero_score_clamps_in_rag_and_commerce_codebase():
     pl_src = inspect.getsource(pl)
     ps_src = inspect.getsource(ps)
     scr_src = inspect.getsource(scr)
-    cm_src = inspect.getsource(cm)
+    import pkgutil
+    import importlib
+    cm_src = "".join(
+        inspect.getsource(importlib.import_module(f"{cm.__name__}.{m.name}"))
+        for m in pkgutil.iter_modules(cm.__path__)
+    )
 
     # Verify score clamps are not used in similarity scoring
     assert "similarity_score = 0.95" not in cs_src

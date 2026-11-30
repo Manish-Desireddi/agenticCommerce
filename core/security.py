@@ -14,14 +14,30 @@ API_KEY_NAME = "X-API-Key"
 api_key_header = APIKeyHeader(name=API_KEY_NAME, auto_error=False)
 
 # Cryptographic token configuration (Supabase JWT / Internal HS256)
-_raw_jwt_secret = (
-    os.environ.get("SUPABASE_JWT_SECRET")
-    or os.environ.get("JWT_SECRET_KEY")
-    or getattr(settings, "supabase_jwt_secret", None)
-    or getattr(settings, "jwt_secret_key", None)
-    or "super-secret-jwt-key-minimum-32-chars-long"
-)
-JWT_SECRET_KEY = _raw_jwt_secret.strip()
+_PLACEHOLDER_JWT_SECRET = "super-secret-jwt-key-minimum-32-chars-long"
+
+
+def _is_real_secret(value: Optional[str]) -> bool:
+    return bool(value and value.strip() and value.strip() != _PLACEHOLDER_JWT_SECRET)
+
+
+def _resolve_jwt_secret() -> str:
+    # The placeholder is a known string; accepting it outside tests lets anyone mint valid tokens,
+    # and Settings only validates it when ENVIRONMENT=production is set explicitly.
+    for candidate in (
+        os.environ.get("SUPABASE_JWT_SECRET"),
+        os.environ.get("JWT_SECRET_KEY"),
+        getattr(settings, "supabase_jwt_secret", None),
+        getattr(settings, "jwt_secret_key", None),
+    ):
+        if _is_real_secret(candidate):
+            return candidate.strip()
+    if str(settings.environment).lower() == "test":
+        return _PLACEHOLDER_JWT_SECRET
+    raise RuntimeError("JWT_SECRET_KEY (or SUPABASE_JWT_SECRET) must be set to a non-placeholder value.")
+
+
+JWT_SECRET_KEY = _resolve_jwt_secret()
 JWT_ALGORITHM = getattr(settings, "jwt_algorithm", "HS256")
 ACCESS_TOKEN_EXPIRE_MINUTES = getattr(settings, "access_token_expire_minutes", 60)
 
@@ -86,11 +102,11 @@ def _get_verification_secrets() -> List[str]:
         os.environ.get("JWT_SECRET_KEY"),
         getattr(settings, "supabase_jwt_secret", None),
         getattr(settings, "jwt_secret_key", None),
-        "super-secret-jwt-key-minimum-32-chars-long"
+        JWT_SECRET_KEY,
     ]
     valid = []
     for s in candidates:
-        if s and str(s).strip() and str(s).strip() not in valid:
+        if _is_real_secret(str(s) if s else None) and str(s).strip() not in valid:
             valid.append(str(s).strip())
     return valid
 

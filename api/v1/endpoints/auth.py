@@ -13,7 +13,7 @@ from core.security import (
 )
 from database.models import UserSettingRecord, OrderRecord, get_async_db
 from core.config import settings
-from core.telemetry import log_debug_telemetry
+from core.telemetry import log_debug_telemetry, logger as _log
 
 router = APIRouter()
 
@@ -286,8 +286,8 @@ async def update_user_profile(
                 await aredis.set(f"config:{user_id}:openrouter_api_key", record.openrouter_api_key)
             elif payload.openrouter_api_key == "":
                 await aredis.delete(f"config:{user_id}:openrouter_api_key")
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.warning("per-user config cache write failed: %s", exc)
 
     return ProfileResponse(
         user_id=user_id,

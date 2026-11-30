@@ -1,5 +1,6 @@
 import sys
 import os
+import uuid
 
 # Strict environment enforcement: Ensure application runs within a virtual environment
 if sys.prefix == sys.base_prefix:
@@ -113,30 +114,11 @@ async def lifespan(app: FastAPI):
     # Initialize persistent MCP HTTP client pool
     await mcp_client.initialize_client()
 
-    # Idempotent cleanup of legacy synthetic demo orders and orphaned orders
+    # Destructive demo/orphan order cleanup lives in scripts/purge_demo_orders.py; boot must never delete ledger rows.
     try:
         from database.models import AsyncSessionLocal
         from sqlalchemy import text
         async with AsyncSessionLocal() as session:
-            await session.execute(text("DELETE FROM order_tranches WHERE order_id LIKE 'ord_demo_%' OR order_id LIKE 'order_demo_%'"))
-            await session.execute(text("DELETE FROM audit_trail WHERE order_id LIKE 'ord_demo_%' OR order_id LIKE 'order_demo_%'"))
-            await session.execute(text("DELETE FROM orders WHERE order_id LIKE 'ord_demo_%' OR order_id LIKE 'order_demo_%'"))
-
-            # Purge orphaned orders referencing non-existent SKUs
-            await session.execute(text("""
-                DELETE FROM order_tranches WHERE order_id IN (
-                    SELECT order_id FROM orders WHERE product_id NOT IN (SELECT id FROM products)
-                )
-            """))
-            await session.execute(text("""
-                DELETE FROM audit_trail WHERE order_id IN (
-                    SELECT order_id FROM orders WHERE product_id NOT IN (SELECT id FROM products)
-                )
-            """))
-            await session.execute(text("""
-                DELETE FROM orders WHERE product_id NOT IN (SELECT id FROM products)
-            """))
-
             # Idempotent backfill of public.product_costs for non-perishable SKUs
             await session.execute(text("""
                 INSERT INTO product_costs (product_id, cost_inr, unit_cost_inr, source, updated_by, updated_at)
@@ -146,7 +128,7 @@ async def lifespan(app: FastAPI):
                 ON CONFLICT (product_id) DO NOTHING;
             """))
             await session.commit()
-            logger.info("Purged demo and orphaned orders, synchronized product_costs.")
+            logger.info("Synchronized product_costs.")
     except Exception as cleanup_err:
         logger.debug(f"Startup maintenance non-fatal notice: {cleanup_err}")
 
@@ -186,23 +168,23 @@ app.add_middleware(ObservabilityMiddleware)
 app.add_middleware(RateLimitMiddleware, rate_limit=100, window=60)
 
 # 2. Outermost Middleware: CORSMiddleware must wrap all inner layers
-cors_origins = [
+# Exact origins only: a *.vercel.app regex with credentials trusts every Vercel tenant.
+cors_origins = list(dict.fromkeys([
     "https://agentic-commerce-server.vercel.app",
-    settings.frontend_url,
+    settings.frontend_url.rstrip("/"),
     "https://frontend-sigma-three-65.vercel.app",
     "https://agentic-commerce.vercel.app",
     "http://localhost:3000",
     "http://127.0.0.1:3000"
-]
+]))
 
 app.add_middleware(
     CORSMiddleware,
     allow_origins=cors_origins,
-    allow_origin_regex=r"https://.*\.vercel\.app",
     allow_credentials=True,
     allow_methods=["*"],
     allow_headers=["*"],
-    expose_headers=["X-Process-Time-Ms"]
+    expose_headers=["X-Process-Time-Ms", "X-Error-Id"]
 )
 
 @app.api_route("/", methods=["GET", "HEAD"], summary="Service Root Health Ping")
@@ -231,18 +213,14 @@ import traceback
 
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
-    logger.error(f"Unhandled exception on {request.method} {request.url.path}: {exc}\n{traceback.format_exc()}")
-    
+    error_id = uuid.uuid4().hex[:12]
+    logger.error(f"Unhandled exception [{error_id}] on {request.method} {request.url.path}: {exc}\n{traceback.format_exc()}")
+
+    # ServerErrorMiddleware sits outside CORSMiddleware, so 500s need CORS headers added here.
     origin = request.headers.get("origin")
-    headers = {}
+    headers = {"X-Error-Id": error_id}
     if origin:
-        is_allowed = (
-            origin in cors_origins or
-            origin.endswith(".vercel.app") or
-            "localhost" in origin or
-            "127.0.0.1" in origin
-        )
-        if is_allowed:
+        if origin in cors_origins:
             headers["Access-Control-Allow-Origin"] = origin
             headers["Access-Control-Allow-Credentials"] = "true"
             headers["Access-Control-Allow-Headers"] = "*"
@@ -250,11 +228,7 @@ async def global_exception_handler(request: Request, exc: Exception):
 
     return JSONResponse(
         status_code=500,
-        content={
-            "detail": str(exc) or "Internal server error",
-            "error_type": type(exc).__name__,
-            "path": request.url.path
-        },
+        content={"detail": "Internal server error", "error_id": error_id},
         headers=headers
     )
 

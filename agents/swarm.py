@@ -11,7 +11,7 @@ from core.llm_provider import llm_provider, DecodingProfile
 from core.prompt_registry import prompt_registry
 from core.a2a import aget_negotiation_state, asave_negotiation_state, JsonRpcRequest
 from core.redis_bus import redis_bus
-from core.telemetry import log_debug_telemetry
+from core.telemetry import log_debug_telemetry, logger as _log
 from services.fraud_detector import fraud_scorer
 
 logger = logging.getLogger(__name__)
@@ -311,8 +311,8 @@ class MarginOptimizerAgent(BaseAgent):
                 views = pipe_res[1]
                 if (views and int(views) > 15) or active_locks > 0:
                     velocity = "high"
-            except Exception:
-                pass
+            except Exception as exc:
+                _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
 
         # 3. Buyer Real-Time Loyalty Tier & Historical LTV
         tier, tier_concession, user_ltv, order_count = await acompute_user_loyalty(user_id)
@@ -389,8 +389,8 @@ class MarginOptimizerAgent(BaseAgent):
                 "status": "success",
                 "time": time.time() * 1000
             }))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
 
         return result
 
@@ -471,8 +471,8 @@ class AdaptiveCriticAgent(BaseAgent):
                 "status": "success",
                 "time": time.time() * 1000
             }))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
 
         return result
 
@@ -563,8 +563,8 @@ class NegotiatorAgent(BaseAgent):
                 "status": "success",
                 "time": time.time() * 1000
             }))
-        except Exception:
-            pass
+        except Exception as exc:
+            _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
 
         total_bundle_price = round(deal.unit_price_inr * deal.quantity, 2)
         total_savings = round((orig_price - deal.unit_price_inr) * deal.quantity, 2)
@@ -765,8 +765,8 @@ async def broadcast_agent_capabilities():
         from core.redis_bus import redis_bus
         await redis_bus.connect()
         await redis_bus.publish("a2a:broadcast:capabilities", A2A_CAPABILITY_CARDS)
-    except:
-        pass
+    except Exception as exc:
+        _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
 
 async def discover_agent_for_method(method: str) -> str:
     """Dynamic discovery protocol to find the cheapest/fastest agent for a method."""

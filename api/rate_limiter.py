@@ -2,7 +2,7 @@ import time
 import logging
 from typing import Optional, Dict, Tuple
 from fastapi import Request, HTTPException, status
-from core.telemetry import log_debug_telemetry
+from core.telemetry import log_debug_telemetry, logger as _log
 from core.redis_client import get_async_redis_client
 
 logger = logging.getLogger(__name__)
@@ -116,8 +116,8 @@ class AsyncRedisRateLimiter:
                             client = await get_async_redis_client()
                             if client:
                                 await client.eval(LUA_RATE_LIMIT, 1, redis_key, self.window)
-                        except Exception:
-                            pass
+                        except Exception as exc:
+                            _log.warning("rate-limit counter rollback failed: %s", exc)
                     import asyncio
                     asyncio.create_task(_sync_redis())
                     return True

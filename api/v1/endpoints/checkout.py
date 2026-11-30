@@ -25,7 +25,7 @@ from core.config import settings
 from database.models import OrderRecord, AuditRecord, OrderTrancheRecord, get_async_db
 from services.payment_provider import payment_provider
 from services.idempotency import idempotency_engine
-from core.telemetry import log_debug_telemetry
+from core.telemetry import log_debug_telemetry, logger as _log
 
 router = APIRouter()
 
@@ -385,8 +385,8 @@ async def verify_tranche_payment(
                 "order_status": order.status
             }
         ))
-    except Exception:
-        pass
+    except Exception as exc:
+        _log.warning("post-settlement side-effect failed: %s", exc)
 
     if x_idempotency_key:
         await idempotency_engine.commit_async(x_idempotency_key, result_payload)

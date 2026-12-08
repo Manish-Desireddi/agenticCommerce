@@ -24,7 +24,7 @@ import { authFetch } from '@/utils/authFetch';
 import { useConfig } from '@/context/ConfigContext';
 import { TaxInvoiceModal } from '@/components/TaxInvoiceModal';
 import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
-import type { OrderDetails } from '@/components/OfficialCheckout';
+import { collectGatewayPayment, type OrderDetails } from '@/components/OfficialCheckout';
 
 interface AutonomousSettlementModalProps {
   isOpen: boolean;
@@ -220,6 +220,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         let finalPaymentId = paymentId;
         let finalSignature = signature;
         let finalOrderId = orderId;
+        let gatewayOrderId: string | undefined;
         const payableAmount = createData.amount_inr !== undefined ? createData.amount_inr : currentOrder.amount_inr;
 
         if (payableAmount > 40000) {
@@ -265,11 +266,27 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             });
           }
           finalPaymentId = `pay_tranches_${finalOrderId.slice(0, 8)}`;
+        } else if (payableAmount > 0) {
+          // The server-minted pay_auto_* id is not a gateway payment, so capture would always fail. A real
+          // payment id and Razorpay signature only exist after the shopper pays on the gateway order.
+          if (!createData.razorpay_order_id || !createData.razorpay_key_id) {
+            throw new Error('Payment gateway order could not be created. No payment was taken.');
+          }
+          const gateway = await collectGatewayPayment({
+            razorpayOrderId: createData.razorpay_order_id,
+            keyId: createData.razorpay_key_id,
+            amountInr: payableAmount,
+            title: currentOrder.title,
+            email: currentOrder.customer_email,
+            phone: currentOrder.customer_phone,
+          });
+          finalPaymentId = gateway.paymentId;
+          finalSignature = gateway.signature;
+          gatewayOrderId = gateway.orderId;
         } else {
-          // Direct mandate payment token authorization (autonomous sub-2s execution)
-          finalPaymentId = createData.payment_id || `pay_mandate_${finalOrderId.slice(0, 8)}`;
-          finalSignature = createData.gating_signature || `sig_mandate_${finalOrderId.slice(0, 8)}`;
-          await new Promise((res) => setTimeout(res, 350));
+          // Fully covered by store credit: nothing to capture at the gateway.
+          finalPaymentId = paymentId;
+          finalSignature = signature;
         }
 
         setStepStatuses((prev) => ({ ...prev, 3: 'completed', 4: 'active' }));
@@ -282,6 +299,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             order_id: finalOrderId,
             payment_id: finalPaymentId,
             signature: finalSignature,
+            razorpay_order_id: gatewayOrderId,
             amount_inr: payableAmount,
             product_id: currentOrder.product_id || 'prod_dai_1122',
             audit_id: auditId,

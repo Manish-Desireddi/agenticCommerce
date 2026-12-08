@@ -413,7 +413,8 @@ async def verify_payment(
         payment_id=req.payment_id,
         signature=req.signature,
         amount_inr=req.amount_inr,
-        user_id=uid
+        user_id=uid,
+        gateway_order_id=req.razorpay_order_id,
     )
     if not valid and caller.sub and caller.sub != uid:
         valid = payment_provider.verify_payment_signature(
@@ -421,7 +422,8 @@ async def verify_payment(
             payment_id=req.payment_id,
             signature=req.signature,
             amount_inr=req.amount_inr,
-            user_id=caller.sub
+            user_id=caller.sub,
+            gateway_order_id=req.razorpay_order_id,
         )
     if not valid:
         raise HTTPException(

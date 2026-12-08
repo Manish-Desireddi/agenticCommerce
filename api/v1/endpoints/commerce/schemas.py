@@ -25,6 +25,8 @@ class PaymentVerifyRequest(BaseModel):
     order_id: str
     payment_id: str
     signature: str
+    # Razorpay signs "<razorpay_order_id>|<payment_id>"; the app's own order_id is not what the gateway signed.
+    razorpay_order_id: Optional[str] = None
     amount_inr: float
     product_id: Optional[str] = None
     lock_id: Optional[str] = None

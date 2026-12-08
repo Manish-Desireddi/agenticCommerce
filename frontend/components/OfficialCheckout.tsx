@@ -183,6 +183,57 @@ function buildRazorpayOptions(
   return options;
 }
 
+export interface GatewayPayment {
+  paymentId: string;
+  orderId: string;
+  signature: string;
+}
+
+/**
+ * Opens Razorpay Checkout for an order the server already created and resolves with the gateway's own
+ * payment id and signature. Rejects if the shopper closes the window or the payment fails, so the caller
+ * never settles an order that was not actually paid.
+ */
+export const collectGatewayPayment = async (params: {
+  razorpayOrderId: string;
+  keyId: string;
+  amountInr: number;
+  title?: string;
+  email?: string;
+  phone?: string;
+}): Promise<GatewayPayment> => {
+  const loaded = await loadCheckoutScript();
+  if (!loaded) {
+    throw new Error('Payment gateway script could not be loaded. No payment was taken.');
+  }
+  return new Promise<GatewayPayment>((resolve, reject) => {
+    const rzp = new (window as any).Razorpay({
+      key: params.keyId,
+      order_id: params.razorpayOrderId,
+      amount: Math.round(params.amountInr * 100),
+      currency: 'INR',
+      name: 'Agentic Commerce',
+      description: params.title || 'Agentic Commerce order',
+      prefill: { email: params.email || undefined, contact: params.phone || undefined },
+      theme: { color: '#0052FF', backdrop_color: '#0A0A0A' },
+      handler: (response: any) => {
+        resolve({
+          paymentId: response.razorpay_payment_id,
+          orderId: response.razorpay_order_id,
+          signature: response.razorpay_signature,
+        });
+      },
+      modal: {
+        ondismiss: () => reject(new Error('Payment was cancelled before completion. No payment was taken.')),
+      },
+    });
+    rzp.on('payment.failed', (resp: any) => {
+      reject(new Error(resp?.error?.description || 'Payment failed at the gateway.'));
+    });
+    rzp.open();
+  });
+};
+
 export const triggerOfficialCheckout = async (
   order: OrderDetails,
   onSuccess: (paymentId: string, orderId: string, signature: string) => Promise<void>,

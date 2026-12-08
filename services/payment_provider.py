@@ -72,7 +72,8 @@ class PaymentProviderService:
         payment_id: str,
         signature: str,
         amount_inr: Optional[float] = None,
-        user_id: Optional[str] = None
+        user_id: Optional[str] = None,
+        gateway_order_id: Optional[str] = None,
     ) -> bool:
         with ExecutionTimer("payment_provider_verify_signature"):
             if not signature or not signature.strip():
@@ -91,7 +92,7 @@ class PaymentProviderService:
             # 2. Gateway Order Signature Check (Razorpay / External Gateway)
             if self.key_secret:
                 secret = self.key_secret.encode("utf-8")
-                msg = f"{order_id}|{payment_id}".encode("utf-8")
+                msg = f"{gateway_order_id or order_id}|{payment_id}".encode("utf-8")
                 generated = hmac.new(secret, msg, hashlib.sha256).hexdigest()
                 if hmac.compare_digest(generated, signature):
                     return True

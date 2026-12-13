@@ -71,33 +71,19 @@ class PaymentProviderService:
         order_id: str,
         payment_id: str,
         signature: str,
-        amount_inr: Optional[float] = None,
-        user_id: Optional[str] = None,
         gateway_order_id: Optional[str] = None,
     ) -> bool:
+        """Gateway proof only: Razorpay signs "<razorpay_order_id>|<payment_id>" with the key secret.
+
+        The app's own policy signature is deliberately not accepted here; it proves the server approved
+        a cart, not that anyone paid for it."""
         with ExecutionTimer("payment_provider_verify_signature"):
-            if not signature or not signature.strip():
+            if not signature or not signature.strip() or not self.key_secret:
                 return False
-
-            # 1. Cryptographic HMAC-SHA256 Gating Signature Check
-            if amount_inr is not None and user_id:
-                secret_str = settings.jwt_secret_key
-                if secret_str:
-                    secret = secret_str.encode("utf-8")
-                    msg = f"{order_id}:{amount_inr:.2f}:{user_id}:APPROVED".encode("utf-8")
-                    expected_gating = hmac.new(secret, msg, hashlib.sha256).hexdigest()
-                    if hmac.compare_digest(expected_gating, signature):
-                        return True
-
-            # 2. Gateway Order Signature Check (Razorpay / External Gateway)
-            if self.key_secret:
-                secret = self.key_secret.encode("utf-8")
-                msg = f"{gateway_order_id or order_id}|{payment_id}".encode("utf-8")
-                generated = hmac.new(secret, msg, hashlib.sha256).hexdigest()
-                if hmac.compare_digest(generated, signature):
-                    return True
-
-            return False
+            secret = self.key_secret.encode("utf-8")
+            msg = f"{gateway_order_id or order_id}|{payment_id}".encode("utf-8")
+            generated = hmac.new(secret, msg, hashlib.sha256).hexdigest()
+            return hmac.compare_digest(generated, signature)
 
     def capture_payment(self, payment_id: str, amount_inr: float) -> Dict[str, Any]:
         """Captures a real gateway payment. Fail-closed: never fabricates a capture.

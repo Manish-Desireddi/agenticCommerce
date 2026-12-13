@@ -103,9 +103,13 @@ async function verifyPaymentOnBackend(
   fallbackOrderId: string,
   onSuccess: (paymentId: string, orderId: string, signature: string) => Promise<void>
 ) {
-  const paymentId = response.razorpay_payment_id || `pay_${Math.random().toString(36).substring(2, 10)}`;
+  // A response without the gateway's own payment id and signature is not a payment; never invent them.
+  if (!response?.razorpay_payment_id || !response?.razorpay_signature) {
+    throw new Error('Payment gateway response was incomplete; the order was not paid.');
+  }
+  const paymentId = response.razorpay_payment_id;
   const orderId = response.razorpay_order_id || fallbackOrderId;
-  const signature = response.razorpay_signature || `sig_${Math.random().toString(36).substring(2, 16)}`;
+  const signature = response.razorpay_signature;
   await onSuccess(paymentId, orderId, signature);
 }
 

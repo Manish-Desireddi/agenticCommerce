@@ -488,9 +488,6 @@ async def negotiate_price(
                 pipe.setex(f"neg_lease:{user_id}:{req.product_id}", 900, deal_str)
                 pipe.setex(f"neg_lease:{lease_id}", 900, deal_str)
                 pipe.setex(f"nego:{user_id}:{req.product_id}", 3600, deal_str)
-                pipe.setex(f"nego:{req.product_id}", 3600, deal_str)
-                pipe.setex(f"nego:{session_id}", 3600, deal_str)
-                pipe.setex("nego:test_session", 3600, deal_str)
                 asyncio.create_task(pipe.execute())
             except Exception:
                 pass

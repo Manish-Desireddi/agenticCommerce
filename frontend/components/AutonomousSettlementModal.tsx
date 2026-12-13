@@ -151,6 +151,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
       setCurrentStep(1);
       setStepStatuses({ 1: 'active', 2: 'pending', 3: 'pending', 4: 'pending' });
 
+      let settlementOrderId: string | undefined;
       try {
         // Step 1: Inventory Lock
         setStepStatuses((prev) => ({ ...prev, 1: 'active' }));
@@ -208,67 +209,33 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           setStepStatuses((prev) => ({ ...prev, 2: 'active' }));
           return;
         }
-        const orderId = createData.order_id || `order_srv_${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Date.now().toString(36)}`;
-        const paymentId = createData.payment_id || `pay_auto_${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Date.now().toString(36)}`;
-        const signature = createData.gating_signature || createData.signature || `sig_srv_${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().replace(/-/g, '') : Date.now().toString(36)}`;
-        const auditId = createData.audit_id || `aud_srv_${typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID().slice(0, 8) : Date.now().toString(36)}`;
+        if (!createData.order_id || !createData.gating_signature || !createData.audit_id) {
+          throw new Error('Policy gating response was incomplete; no order was created.');
+        }
+        const orderId: string = createData.order_id;
+        settlementOrderId = orderId;
+        const paymentId: string | undefined = createData.payment_id || undefined;
+        const gatingSignature: string = createData.gating_signature;
+        const auditId: string = createData.audit_id;
+        const creditAppliedInr: number = Number(createData.credit_applied_inr || 0);
+        const verifiedProductId: string = createData.product_id || currentOrder.product_id || '';
+        const verifiedQuantity: number = Number(createData.quantity || (currentOrder as any).quantity || 1);
 
         setStepStatuses((prev) => ({ ...prev, 2: 'completed', 3: 'active' }));
         setCurrentStep(3);
 
         // Step 3: Gateway Authorization
-        let finalPaymentId = paymentId;
-        let finalSignature = signature;
-        let finalOrderId = orderId;
+        let finalPaymentId: string | undefined = paymentId;
+        let gatewaySignature: string | undefined;
         let gatewayOrderId: string | undefined;
         const payableAmount = createData.amount_inr !== undefined ? createData.amount_inr : currentOrder.amount_inr;
 
         if (payableAmount > 40000) {
-          // High-Ticket Multi-Tranche Decomposition (<= ₹40,000 milestones)
-          const calcRes = await authFetch('/checkout/tranches/calculate', {
-            method: 'POST',
-            body: JSON.stringify({
-              total_amount_inr: payableAmount,
-              ceiling_inr: 40000.0,
-            }),
-          });
-          const calcData = await calcRes.json();
-          const tranches = calcData.tranches || [];
-
-          for (const tranche of tranches) {
-            const initRes = await authFetch('/checkout/tranches/initiate', {
-              method: 'POST',
-              body: JSON.stringify({
-                parent_order_id: finalOrderId,
-                tranche_index: tranche.tranche_index,
-                amount_inr: tranche.amount_inr,
-                product_id: currentOrder.product_id || productId || ((currentOrder as any).items && (currentOrder as any).items[0]?.product_id) || '',
-                total_tranches: calcData.tranche_count,
-                total_amount_inr: payableAmount,
-              }),
-            });
-            const initData = await initRes.json();
-            const rpOrderId = initData.razorpay_order_id || `order_tranche_${tranche.tranche_index}_${finalOrderId.slice(0, 8)}`;
-            const rpPaymentId = `pay_tranche_${tranche.tranche_index}_${Date.now().toString(36)}`;
-            const rpSignature = `sig_tranche_${tranche.tranche_index}_${Date.now().toString(36)}`;
-
-            await authFetch('/checkout/tranches/verify', {
-              method: 'POST',
-              body: JSON.stringify({
-                parent_order_id: finalOrderId,
-                tranche_index: tranche.tranche_index,
-                razorpay_order_id: rpOrderId,
-                razorpay_payment_id: rpPaymentId,
-                razorpay_signature: rpSignature,
-                total_tranches: calcData.tranche_count,
-                amount_inr: tranche.amount_inr,
-              }),
-            });
-          }
-          finalPaymentId = `pay_tranches_${finalOrderId.slice(0, 8)}`;
+          // The tranche verify/settle path cannot yet close a parent order (final capture has no single payment
+          // to act on), so stop before taking any money instead of charging and then failing.
+          throw new Error('Payment gateway test mode caps a single payment at ₹40,000; split this order. No payment was taken.');
         } else if (payableAmount > 0) {
-          // The server-minted pay_auto_* id is not a gateway payment, so capture would always fail. A real
-          // payment id and Razorpay signature only exist after the shopper pays on the gateway order.
+          // A payment id and Razorpay signature only exist after the shopper pays on the gateway order.
           if (!createData.razorpay_order_id || !createData.razorpay_key_id) {
             throw new Error('Payment gateway order could not be created. No payment was taken.');
           }
@@ -281,13 +248,14 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             phone: currentOrder.customer_phone,
           });
           finalPaymentId = gateway.paymentId;
-          finalSignature = gateway.signature;
+          gatewaySignature = gateway.signature;
           gatewayOrderId = gateway.orderId;
-        } else {
-          // Fully covered by store credit: nothing to capture at the gateway.
-          finalPaymentId = paymentId;
-          finalSignature = signature;
+        } else if (!finalPaymentId) {
+          throw new Error('Store-credit settlement response carried no payment reference.');
         }
+        const finalOrderId = orderId;
+        const finalSignature = gatewaySignature || gatingSignature;
+        const settledPaymentId = finalPaymentId as string;
 
         setStepStatuses((prev) => ({ ...prev, 3: 'completed', 4: 'active' }));
         setCurrentStep(4);
@@ -297,11 +265,14 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           method: 'POST',
           body: JSON.stringify({
             order_id: finalOrderId,
-            payment_id: finalPaymentId,
-            signature: finalSignature,
-            razorpay_order_id: gatewayOrderId,
+            payment_id: settledPaymentId,
+            signature: gatewaySignature,
+            gating_signature: gatingSignature,
+            razorpay_order_id: gatewayOrderId || createData.razorpay_order_id || undefined,
             amount_inr: payableAmount,
-            product_id: currentOrder.product_id || 'prod_dai_1122',
+            credit_applied_inr: creditAppliedInr,
+            quantity: verifiedQuantity,
+            product_id: verifiedProductId,
             audit_id: auditId,
             apply_store_credit: shouldUseWallet,
             step_up_verified: isStepUpAuthorized || bypassStepUp || Boolean((currentOrder as any).step_up_token),
@@ -317,7 +288,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         }
 
         setStepStatuses((prev) => ({ ...prev, 4: 'completed' }));
-        setTransactionData({ orderId: finalOrderId, paymentId: finalPaymentId, signature: finalSignature });
+        setTransactionData({ orderId: finalOrderId, paymentId: settledPaymentId, signature: finalSignature });
         setIsFinished(true);
 
         if (typeof window !== 'undefined') {
@@ -326,7 +297,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         }
 
         if (onSuccess) {
-          await onSuccess(paymentId, orderId, signature);
+          await onSuccess(settledPaymentId, finalOrderId, finalSignature);
         }
       } catch (err: any) {
         let failedStepNum = currentStep;
@@ -364,45 +335,26 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           failedStepNum = 4;
         }
 
-        let compensatingActions: string[] = [];
-        if (failedStepNum <= 2) {
-          compensatingActions = ['Allocated inventory reservation released'];
-        } else if (failedStepNum === 3) {
-          compensatingActions = [
-            'Allocated inventory reservation released',
-            'Cryptographic gating claim signature voided',
-          ];
-        } else {
-          compensatingActions = [
-            'Payment gateway charge refunded',
-            'Allocated inventory reservation released',
-            'Cryptographic gating claim signature voided',
-          ];
-        }
-
         setErrorMsg(err.message || 'Settlement pipeline encountered an error.');
         setIsHalted(true);
 
-        // Generate Dynamic Saga Rollback Receipt
-        const generatedSagaId = `saga_rev_${Date.now()}_${Math.random().toString(36).substring(2, 7)}`;
-        setSagaReceipt({
-          sagaId: generatedSagaId,
-          timestamp: new Date().toISOString(),
-          stepFailed: failedStepName,
-          compensatingActions,
-        });
-
-        if (typeof window !== 'undefined') {
-          window.dispatchEvent(
-            new CustomEvent('agentic:saga_compensation', {
-              detail: {
-                sagaId: generatedSagaId,
-                stepFailed: failedStepName,
-                compensatingActions,
-                timestamp: new Date().toISOString()
-              }
-            })
-          );
+        // Only the server knows whether a rollback ran; the verify endpoint reports it in its error detail.
+        if (errMsg.toLowerCase().includes('saga settlement failed') && settlementOrderId) {
+          const sagaId = `saga_${settlementOrderId}`;
+          const compensatingActions = ['Server rolled back the settlement steps it had completed (see audit trail)'];
+          setSagaReceipt({
+            sagaId,
+            timestamp: new Date().toISOString(),
+            stepFailed: failedStepName,
+            compensatingActions,
+          });
+          if (typeof window !== 'undefined') {
+            window.dispatchEvent(
+              new CustomEvent('agentic:saga_compensation', {
+                detail: { sagaId, stepFailed: failedStepName, compensatingActions, timestamp: new Date().toISOString() },
+              })
+            );
+          }
         }
 
         setStepStatuses((prev) => {
@@ -732,7 +684,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             <div className="w-full space-y-3">
               <div className="flex items-center gap-2 text-xs text-rose-300 font-semibold font-mono bg-[#DC2626] border border-rose-800 px-3 py-2 rounded-[5px]">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span className="text-[11px]">Settlement Halted — Transaction Fully Compensated</span>
+                <span className="text-[11px]">Settlement halted: transaction fully compensated</span>
               </div>
               <div className="grid grid-cols-2 gap-3 w-full">
                 <button

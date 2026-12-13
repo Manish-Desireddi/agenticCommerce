@@ -57,13 +57,9 @@ class AutonomousCheckoutTool:
             redis = get_sync_redis_client()
             if redis:
                 try:
-                    keys = []
-                    if resolved_user_id:
-                        keys.append(f"nego:{resolved_user_id}:{product_id}")
-                        keys.append(f"nego:{resolved_user_id}")
-                    if session_id:
-                        keys.append(f"nego:{session_id}")
-                    keys.append(f"nego:{product_id}")
+                    # Deals are per shopper and product only; a product- or session-wide key would hand one
+                    # visitor's bargained price to the next.
+                    keys = [f"nego:{resolved_user_id}:{product_id}"] if resolved_user_id else []
                     for k in keys:
                         raw = redis.get(k)
                         if raw:

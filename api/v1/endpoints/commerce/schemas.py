@@ -24,7 +24,11 @@ class PaymentVerifyRequest(BaseModel):
     audit_id: str
     order_id: str
     payment_id: str
-    signature: str
+    # Gateway (Razorpay) signature; absent when store credit covered the whole order.
+    signature: Optional[str] = None
+    # Server policy signature issued by create-order, binds order, amount, credit, gateway order, product, qty, user.
+    gating_signature: Optional[str] = None
+    credit_applied_inr: float = 0.0
     # Razorpay signs "<razorpay_order_id>|<payment_id>"; the app's own order_id is not what the gateway signed.
     razorpay_order_id: Optional[str] = None
     amount_inr: float

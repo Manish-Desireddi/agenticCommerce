@@ -237,8 +237,6 @@ async def verify_tranche_payment(
         order_id=req.razorpay_order_id,
         payment_id=req.razorpay_payment_id,
         signature=req.razorpay_signature,
-        amount_inr=req.amount_inr,
-        user_id=uid
     )
 
     if not is_valid:

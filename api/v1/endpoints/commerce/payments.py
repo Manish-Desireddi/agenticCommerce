@@ -26,6 +26,17 @@ from .schemas import CreateOrderRequest, DirectCheckoutRequest, PaymentVerifyReq
 router = APIRouter()
 
 
+def _policy_signature(order_id: str, net_inr: float, credit_inr: float, gateway_order_id: Optional[str],
+                      product_id: Optional[str], quantity: int, user_id: str) -> str:
+    """HMAC over every field settlement later trusts, so verify-payment never has to believe the client."""
+    import hmac
+    msg = "|".join([
+        order_id, f"{net_inr:.2f}", f"{credit_inr:.2f}", gateway_order_id or "", product_id or "",
+        str(int(quantity)), user_id, "APPROVED",
+    ]).encode("utf-8")
+    return hmac.new(require_signing_secret(), msg, hashlib.sha256).hexdigest()
+
+
 @router.post("/checkout", summary="Execute Bounded Checkout with Enterprise Gating & Idempotency")
 async def trigger_checkout(
     req: DirectCheckoutRequest,
@@ -248,9 +259,17 @@ async def create_order(
                             res_p = await db_p.execute(select(ProductRecord).filter(ProductRecord.id == itm_id))
                             db_prod_item = res_p.scalars().first()
                             if db_prod_item:
+                                if not db_prod_item.in_stock or int(db_prod_item.stock_quantity or 0) < itm_qty:
+                                    raise HTTPException(status_code=400, detail=f"Product {itm_id} is out of stock")
                                 itm_price = float(db_prod_item.price_inr)
-            if itm_price is None:
-                itm_price = float(line_item.get("price_inr") or line_item.get("price") or 0.0)
+            if itm_price is None or itm_price <= 0:
+                raise HTTPException(status_code=404, detail=f"Product {itm_id} not found in catalog")
+            if itm_qty < 1 or itm_qty > 100:
+                raise HTTPException(status_code=400, detail=f"Invalid quantity for product {itm_id}")
+            if p_cat is not None:
+                stock = p_cat.get("stock_quantity")
+                if p_cat.get("in_stock") is False or (stock is not None and int(stock) < itm_qty):
+                    raise HTTPException(status_code=400, detail=f"Product {itm_id} is out of stock")
             total_multi_amt += round(itm_price * itm_qty, 2)
         amount = round(total_multi_amt, 2)
     else:
@@ -353,24 +372,24 @@ async def create_order(
 
     net_payable_amount = round(max(0.0, amount - credit_applied), 2)
 
-    # 4. Generate Cryptographic Gating HMAC
+    # 4. Gateway order first: the policy signature binds its id, so a payment made against any other
+    # gateway order cannot settle this one. No gateway means no payable order, never a fabricated one.
     order_id = f"ORD-{datetime.datetime.now(datetime.timezone.utc).strftime('%Y%m%d')}-{uuid.uuid4().hex[:6].upper()}"
-    payment_id = f"pay_auto_{uuid.uuid4().hex[:12]}"
-    secret = require_signing_secret()
-    msg = f"{order_id}:{net_payable_amount:.2f}:{user_id}:APPROVED".encode("utf-8")
-    gating_signature = hmac.new(secret, msg, hashlib.sha256).hexdigest()
-
     razorpay_order_id = None
-    if net_payable_amount > 0 and payment_provider._client is not None:
-        try:
-            rz_order = payment_provider.create_order(
-                amount_inr=net_payable_amount,
-                receipt_id=order_id,
-                notes={"product_id": req.product_id, "user_id": user_id, "audit_id": gating_eval["audit_id"]}
-            )
-            razorpay_order_id = rz_order.get("id")
-        except Exception as rz_err:
-            log_debug_telemetry("razorpay_order_creation_warning", {"error": str(rz_err)})
+    payment_id = None
+    if net_payable_amount > 0:
+        rz_order = payment_provider.create_order(
+            amount_inr=net_payable_amount,
+            receipt_id=order_id,
+            notes={"product_id": target_product_id, "user_id": user_id, "audit_id": gating_eval["audit_id"]}
+        )
+        razorpay_order_id = rz_order.get("id")
+    else:
+        payment_id = f"credit_{uuid.uuid4().hex[:12]}"
+
+    gating_signature = _policy_signature(
+        order_id, net_payable_amount, credit_applied, razorpay_order_id, target_product_id, quantity, user_id
+    )
 
     result_payload = {
         "status": "APPROVED",
@@ -381,9 +400,9 @@ async def create_order(
         "credit_applied_inr": credit_applied,
         "amount_paise": int(round(net_payable_amount * 100)),
         "currency": "INR",
-        "product_id": req.product_id,
+        "product_id": target_product_id,
+        "quantity": quantity,
         "gating_signature": gating_signature,
-        "signature": gating_signature,
         "razorpay_order_id": razorpay_order_id,
         "razorpay_key_id": payment_provider.key_id,
         "audit_id": gating_eval["audit_id"],
@@ -407,29 +426,58 @@ async def verify_payment(
     _rate: None = Depends(check_rate_limit),
     caller: AuthenticatedIdentity = Depends(get_verified_caller)
 ):
+    import hmac
     uid = caller.user_id or caller.sub or "default_user"
-    valid = payment_provider.verify_payment_signature(
-        order_id=req.order_id,
-        payment_id=req.payment_id,
-        signature=req.signature,
-        amount_inr=req.amount_inr,
-        user_id=uid,
-        gateway_order_id=req.razorpay_order_id,
-    )
-    if not valid and caller.sub and caller.sub != uid:
-        valid = payment_provider.verify_payment_signature(
-            order_id=req.order_id,
-            payment_id=req.payment_id,
-            signature=req.signature,
-            amount_inr=req.amount_inr,
-            user_id=caller.sub,
-            gateway_order_id=req.razorpay_order_id,
-        )
-    if not valid:
+    credit_applied = round(max(0.0, float(req.credit_applied_inr or 0.0)), 2)
+    qty = int(req.quantity or 1)
+
+    # 1. Policy signature: proves create-order approved exactly this order, amount, credit and gateway order.
+    policy_ok = False
+    if req.gating_signature:
+        for candidate_uid in dict.fromkeys([uid, caller.sub]):
+            if not candidate_uid:
+                continue
+            expected = _policy_signature(
+                req.order_id, float(req.amount_inr), credit_applied, req.razorpay_order_id,
+                req.product_id, qty, candidate_uid,
+            )
+            if hmac.compare_digest(expected, req.gating_signature):
+                policy_ok = True
+                break
+    if not policy_ok:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Invalid Agentic Commerce payment signature or HMAC policy tampering detected."
         )
+
+    # 2. Payment proof: a gateway signature for the gateway order the policy signature is bound to.
+    # Only an order fully covered by store credit may settle without one.
+    if req.amount_inr > 0:
+        gateway_ok = bool(
+            req.razorpay_order_id
+            and str(req.payment_id).startswith("pay_")
+            and payment_provider.verify_payment_signature(
+                order_id=req.order_id,
+                payment_id=req.payment_id,
+                signature=req.signature or "",
+                gateway_order_id=req.razorpay_order_id,
+            )
+        )
+        if not gateway_ok:
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Gateway payment signature missing or invalid; the order is not paid."
+            )
+    elif credit_applied <= 0:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Nothing to settle for a zero-value order.")
+
+    # 3. Replay guard: one approved order settles once.
+    from database.models import AsyncSessionLocal as _Session, OrderRecord as _Order
+    from sqlalchemy import select as _select
+    if _Session is not None:
+        async with _Session() as _db:
+            if (await _db.execute(_select(_Order.order_id).filter_by(order_id=req.order_id))).first():
+                raise HTTPException(status_code=status.HTTP_409_CONFLICT, detail="Order already settled.")
 
     # Distributed Saga Coordinator Execution with Dual-Write State Progression
     from services.saga_rollback import SagaTransactionCoordinator
@@ -501,17 +549,21 @@ async def verify_payment(
 
     # Step 4: Store Credit Ledger Debit (if applied)
     async def act_credit(**kwargs):
-        if req.apply_store_credit:
+        if credit_applied > 0:
             from database.models import AsyncSessionLocal, UserSettingRecord, StoreCreditLedgerRecord
             from sqlalchemy import select
             import uuid, datetime
             if AsyncSessionLocal is not None:
                 async with AsyncSessionLocal() as db:
-                    res = await db.execute(select(UserSettingRecord).filter_by(user_id=uid))
+                    res = await db.execute(select(UserSettingRecord).filter_by(user_id=uid).with_for_update())
                     u = res.scalars().first()
-                    if u and u.store_credit_balance_inr > 0:
-                        debit_val = min(float(u.store_credit_balance_inr), float(req.amount_inr))
-                        u.store_credit_balance_inr = max(0.0, float(u.store_credit_balance_inr) - debit_val)
+                    # The signed credit amount, not the payable remainder: a fully covered order has a
+                    # payable amount of 0 and must still draw the balance down.
+                    if credit_applied > 0:
+                        if u is None or float(u.store_credit_balance_inr or 0.0) + 1e-9 < credit_applied:
+                            raise HTTPException(status_code=409, detail="Store credit balance changed; insufficient credit for this order.")
+                        debit_val = credit_applied
+                        u.store_credit_balance_inr = round(float(u.store_credit_balance_inr) - debit_val, 2)
                         ledger = StoreCreditLedgerRecord(
                             id=f"sc_deb_{uuid.uuid4().hex[:10]}",
                             user_id=uid,
@@ -530,7 +582,7 @@ async def verify_payment(
         from database.models import AsyncSessionLocal, UserSettingRecord, StoreCreditLedgerRecord
         from sqlalchemy import select, func
         import uuid, datetime
-        if AsyncSessionLocal is None or not req.apply_store_credit:
+        if AsyncSessionLocal is None or credit_applied <= 0:
             return
         async with AsyncSessionLocal() as db:
             async def _sum(kind):
@@ -553,7 +605,7 @@ async def verify_payment(
             ))
             await db.commit()
 
-    if req.apply_store_credit:
+    if credit_applied > 0:
         saga.add_step("store_credit_settle", act_credit, comp_credit)
 
     # Step 5: Commit Order to SQL Database

@@ -1,5 +1,6 @@
 import inspect
 import pytest
+from live_credentials import requires_pinecone
 from unittest.mock import patch
 from collections import deque
 from fastapi.testclient import TestClient
@@ -303,6 +304,7 @@ async def test_layer2_commercial_judge_rubric_evaluation():
 
 
 @pytest.mark.asyncio
+@requires_pinecone
 async def test_golden_eval_120_cases_ship_quality_gates():
     """Verify golden evaluation benchmark across all 120 cases passes ship quality gates."""
     import os

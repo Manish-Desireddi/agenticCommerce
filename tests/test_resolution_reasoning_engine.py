@@ -23,6 +23,7 @@ import sys
 import uuid
 import json
 import pytest
+from live_credentials import requires_razorpay
 from typing import Dict, Any, List, Optional
 from unittest.mock import MagicMock, patch
 
@@ -555,6 +556,7 @@ class TestTier1VectorDBSemanticTradeInUpgrades:
             assert "net_difference_inr" in opt
             assert len(opt["title"]) > 0
 
+    @requires_razorpay
     def test_f6_05_execute_upsell_exchange_generates_agentic_commerce_payment_link(self, mock_verified_order):
         """Executing UPSELL_EXCHANGE action creates dynamic payment link for net difference."""
         res = retention_service.execute_resolution(
@@ -1010,6 +1012,7 @@ class TestTier2BoundaryTradeInUpgrades:
         for opt in options:
             assert opt["product_id"] != mock_verified_order["product_id"]
 
+    @requires_razorpay
     def test_f6_b03_trade_in_minimum_net_difference_floor(self, mock_verified_order):
         """Payment link creation enforces a minimum ₹100 net difference floor."""
         res = retention_service.execute_resolution(
@@ -1422,6 +1425,7 @@ class TestTier4RealWorldScenarios:
         for opt in upsell_options:
             assert opt["price_inr"] > mock_verified_order["amount_inr"]
 
+    @requires_razorpay
     def test_t4_03_scenario_high_value_hardware_tradein_upgrade_journey(self, mock_verified_order):
         """
         Scenario 3: Enterprise Customer Hardware Upgrade Journey.

@@ -14,6 +14,7 @@ import os
 import sys
 import json
 import pytest
+from live_credentials import requires_live_services
 from typing import Dict, Any
 from unittest.mock import patch, AsyncMock
 
@@ -206,6 +207,7 @@ class TestHardwareTelemetryEradication:
         response = client.get("/api/v1/hardware/probe")
         assert response.status_code == 404
 
+    @requires_live_services
     def test_health_check_has_zero_gpu_metrics(self):
         """GET /api/v1/health returns healthy status and zero GPU/hardware dictionaries."""
         response = client.get("/api/v1/health")

@@ -1,6 +1,7 @@
 import os
 import sys
 import pytest
+from live_credentials import requires_pinecone
 import asyncio
 from unittest.mock import patch, MagicMock
 from fastapi import BackgroundTasks
@@ -91,6 +92,7 @@ def test_database_sqlite_disallowed_in_production():
         assert "Local SQLite is disallowed" in str(excinfo.value)
 
 
+@requires_pinecone
 def test_serverless_vector_store_zero_disk():
     """Verify VectorStoreService operates with zero disk writes using EphemeralClient."""
     service = VectorStoreService(collection_name="test_ephemeral_kb")

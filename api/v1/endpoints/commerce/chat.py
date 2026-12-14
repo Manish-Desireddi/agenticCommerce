@@ -128,9 +128,13 @@ async def commerce_chat(
         if recs:
             count = len(recs)
             if parsed_facets.get("budget_tradeoff"):
-                lowest_p = parsed_facets.get("lowest_exact_price")
-                p_str = f"₹{lowest_p:,.2f}" if lowest_p else "above budget"
-                explanation = f"Found {count} options: exact spec match begins at {p_str}, alongside closest verified in-budget alternatives. Transparent price-to-performance comparisons are provided."
+                above_budget = [r for r in recs if max_price_inr is not None and float(r.get("price_inr", 0) or 0.0) > float(max_price_inr)]
+                budget_str = f"₹{float(max_price_inr):,.0f}" if max_price_inr is not None else "your budget"
+                if above_budget:
+                    nearest = min(float(r["price_inr"]) for r in above_budget)
+                    explanation = f"Nothing matched within {budget_str}. The closest match is ₹{nearest:,.0f}, above your budget; the other items are related options within it."
+                else:
+                    explanation = f"Nothing matched exactly within {budget_str}. These are the closest related items we have."
             else:
                 explanation = f"Found {count} verified catalog match{'es' if count > 1 else ''} for '{req.query}'. Displaying authenticated pricing, real-time inventory, and policy coverage."
             refused = False
@@ -141,7 +145,9 @@ async def commerce_chat(
                 constraints={"max_price_inr": max_price_inr, "triage_route": triage.route.value}
             )
         else:
-            explanation = f"No verified catalog items matched '{req.query}'. Out-of-catalog request. Our catalog indexes verified Electronics, Apparel, Dairy, Power, and Wearables."
+            missing = parsed_facets.get("out_of_catalog_terms") or []
+            missing_str = f" We don't carry {', '.join(repr(m) for m in missing)}." if missing else ""
+            explanation = f"No products matched '{req.query}'.{missing_str} We sell Electronics, Apparel, Dairy, Bakery, Power accessories and Wearables."
             refused = True
             from retrieval.knowledge_graph import build_live_workbench_subgraph
             graph_data = build_live_workbench_subgraph(

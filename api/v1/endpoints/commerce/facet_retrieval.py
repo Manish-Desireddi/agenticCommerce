@@ -1,10 +1,64 @@
 """Commerce API: facet retrieval."""
 import re
 from typing import Any, Dict, List, Optional, Tuple
+import logging
 from core.telemetry import log_debug_telemetry
 from retrieval.chroma_store import chroma_catalog_store
 
+logger = logging.getLogger(__name__)
+
 _FACET_RETRIEVAL_CACHE: Dict[str, Tuple[List[Dict[str, Any]], Dict[str, Any], bool]] = {}
+
+# Words that describe quality or intent rather than a product type; they never need a catalog match.
+_NON_PRODUCT_WORDS = frozenset({
+    "best", "good", "great", "top", "cheap", "cheapest", "new", "latest", "nice", "better", "premium", "budget",
+    "affordable", "popular", "quality", "recommended", "recommend", "need", "want", "looking", "get", "some",
+    "any", "all", "that", "this", "those", "these", "which", "what", "have", "has", "can", "you", "your", "the",
+    "for", "and", "with", "without", "under", "over", "below", "above", "around", "about", "near", "than",
+    "price", "cost", "rupees", "rupee", "inr", "buy", "order", "purchase", "show", "find", "give", "list",
+})
+_VOCAB_TTL_SECONDS = 3600.0
+_catalog_vocab: Dict[str, Any] = {"words": frozenset(), "loaded_at": 0.0}
+
+
+def _tokenize_words(text_value: str) -> List[str]:
+    return re.findall(r"[a-z][a-z'+\-]{2,}", (text_value or "").lower())
+
+
+async def _load_catalog_vocabulary(db) -> frozenset:
+    """Distinct words across live product titles and categories, cached because it only changes on re-ingest."""
+    import time
+    from sqlalchemy import text as sql_text
+    now = time.monotonic()
+    if _catalog_vocab["words"] and now - _catalog_vocab["loaded_at"] < _VOCAB_TTL_SECONDS:
+        return _catalog_vocab["words"]
+    words: set = set()
+    result = await db.stream(sql_text("SELECT title, category FROM public.products WHERE in_stock = true"))
+    async for row in result:
+        words.update(_tokenize_words(row[0]))
+        words.update(_tokenize_words(row[1]))
+    if words:
+        _catalog_vocab["words"] = frozenset(words)
+        _catalog_vocab["loaded_at"] = now
+    return _catalog_vocab["words"]
+
+
+def find_unmatched_terms(subject: str, vocabulary: frozenset) -> List[str]:
+    """Subject words the catalog has never heard of. Near-misses (typos, plurals) count as matched."""
+    import difflib
+    if not vocabulary:
+        return []
+    unmatched = []
+    for token in _tokenize_words(subject):
+        if token in _NON_PRODUCT_WORDS or token in vocabulary:
+            continue
+        stem = token[:-1] if token.endswith("s") else token
+        if stem in vocabulary or stem + "s" in vocabulary:
+            continue
+        if difflib.get_close_matches(token, vocabulary, n=1, cutoff=0.78):
+            continue
+        unmatched.append(token)
+    return unmatched
 
 
 async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] = None, limit: int = 6):
@@ -63,7 +117,18 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
         from database.models import async_engine
         if async_engine and getattr(getattr(async_engine, "dialect", None), "name", "") == "postgresql":
             async with AsyncSessionLocal() as db:
+                unmatched_terms: List[str] = []
                 if subject:
+                    subject_words = [w for w in _tokenize_words(subject) if w not in _NON_PRODUCT_WORDS]
+                    unmatched_terms = find_unmatched_terms(subject, await _load_catalog_vocabulary(db))
+                    # Half or more of the product words are unknown: the nearest vector neighbours would be unrelated items.
+                    if subject_words and len(unmatched_terms) * 2 >= len(subject_words):
+                        facets["out_of_catalog_terms"] = unmatched_terms
+                    else:
+                        unmatched_terms = []
+                if facets.get("out_of_catalog_terms"):
+                    pass
+                elif subject:
                     # Detect brand or spec pattern for indexed SQL pre-filtering (<500ms retrieval)
                     brand_candidates = [
                         "boat", "noise", "fire-boltt", "apple", "samsung", "garmin", "titan",
@@ -179,9 +244,9 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                         except Exception as fb_err:
                             log_debug_telemetry("budget_tradeoff_fallback_note", {"error": str(fb_err)})
                     for r in rows:
-                        dense = float(r["dense_sim"])
-                        trgm = float(r["trgm_sim"])
-                        fts = float(r["fts_rank"])
+                        dense = float(r["dense_sim"] or 0.0)
+                        trgm = float(r["trgm_sim"] or 0.0)
+                        fts = float(r["fts_rank"] or 0.0)
                         cat_boost = 0.10 if (target_category and r["category"].lower() == target_category.lower()) else 0.0
                         raw_score = dense * 0.55 + trgm * 0.30 + min(fts, 1.0) * 0.15 + cat_boost
                         sim_pct = round(raw_score * 100.0, 1)
@@ -242,7 +307,7 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                             cross_rows = res_cross.mappings().all()
                             cross_recs = []
                             for cr in cross_rows:
-                                c_dense = float(cr["dense_sim"])
+                                c_dense = float(cr["dense_sim"] or 0.0)
                                 c_meta = cr.get("metadata") or {}
                                 if isinstance(c_meta, str):
                                     try:
@@ -332,18 +397,11 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                     deduped_recs.append(r)
                 if len(deduped_recs) >= limit:
                     break
-            if len(deduped_recs) < limit:
-                existing_ids = {r["id"] for r in deduped_recs}
-                for r in recs:
-                    if r["id"] not in existing_ids:
-                        existing_ids.add(r["id"])
-                        deduped_recs.append(r)
-                        if len(deduped_recs) >= limit:
-                            break
             recs = deduped_recs[:limit]
             used_postgres = True
     except Exception as pg_err:
         used_postgres = False
+        logger.warning("facet retrieval fell back from Postgres: %r", pg_err)
 
     if not used_postgres:
         # Fallback for SQLite in unit tests when PostgreSQL is unavailable

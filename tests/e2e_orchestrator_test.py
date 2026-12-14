@@ -19,20 +19,24 @@ async def test_a2a_pubsub_correlation_delay():
     channel = f"a2a:reply:{correlation_id}"
     
     async def publish_reply():
-        await asyncio.sleep(0.05)
-        await redis_bus.publish(channel, {"status": "A2A_SUCCESS", "correlation_id": correlation_id})
-    
-    asyncio.create_task(publish_reply())
-    
-    response = None
-    async with redis_bus.broadcast.subscribe(channel) as subscriber:
-        async for event in subscriber:
-            raw = event.message
-            response = json.loads(raw) if isinstance(raw, str) else raw
-            if isinstance(response, str):
-                response = json.loads(response)
-            break
-    
+        # A fixed delay races the broker's subscription handshake; republish until the subscriber has the reply.
+        for _ in range(40):
+            await asyncio.sleep(0.1)
+            await redis_bus.publish(channel, {"status": "A2A_SUCCESS", "correlation_id": correlation_id})
+
+    async def receive_reply():
+        async with redis_bus.broadcast.subscribe(channel) as subscriber:
+            async for event in subscriber:
+                raw = event.message
+                reply = json.loads(raw) if isinstance(raw, str) else raw
+                return json.loads(reply) if isinstance(reply, str) else reply
+
+    publisher = asyncio.create_task(publish_reply())
+    try:
+        response = await asyncio.wait_for(receive_reply(), timeout=10)
+    finally:
+        publisher.cancel()
+
     assert response is not None
     assert response['status'] == 'A2A_SUCCESS'
     assert response['correlation_id'] == correlation_id

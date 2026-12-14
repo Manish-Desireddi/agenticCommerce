@@ -198,6 +198,18 @@ interface CommandFeedProps {
   modelProfile: string;
 }
 
+const AUTH_FAILURE = /authentication required|not authenticated|session (has )?expired|invalid token|unauthori[sz]ed/i;
+const isAuthFailure = (message?: string) => AUTH_FAILURE.test(message || '');
+
+// Raw backend text (stack traces, SQL, provider codes) never reaches the shopper.
+const friendlyError = (message?: string): string => {
+  if (isAuthFailure(message)) return 'Your session has ended. Sign in again to keep shopping.';
+  if (!message || /sqlalchemy|traceback|asyncpg|\bSQL\b|HTTP 5\d\d|internal server/i.test(message)) {
+    return 'Something went wrong on our side. Try again in a moment.';
+  }
+  return message;
+};
+
 export const CommandFeed: React.FC<CommandFeedProps> = ({
   turns,
   feedCards,
@@ -439,7 +451,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
             <div className="p-4 rounded-full bg-blade-canvas-elevated border border-blade-canvas-border">
               <Bot className="w-8 h-8 text-blade-primary-accent" />
             </div>
-            <p className="font-sans text-sm font-medium">Ask the AI Workbench a question</p>
+            <p className="font-sans text-sm font-medium">Ask the shopping assistant</p>
             <p className="text-xs text-blade-text-subtle font-mono">
               e.g. &quot;Show Wrogn slim denim and frequently bought items&quot;
             </p>
@@ -489,7 +501,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
                   )}
 
                   {/* Turn Synthesis */}
-                  {turn.synthesis && (
+                  {turn.synthesis && turn.status !== 'error' && (
                     <div className="blade-card p-4 space-y-2 animate-fade-in">
                       <div className="flex items-center flex-wrap gap-2">
                         <div className="p-1.5 rounded-blade-sm bg-[#0035A8] text-[#DBEAFE] border border-[#2563EB]">
@@ -677,12 +689,18 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
 
                   {/* Turn Error */}
                   {turn.status === 'error' && (
-                    <ErrorState
-                      title="Inference Notice"
-                      message={turn.synthesis || 'An error occurred during multi-agent inference.'}
-                      code="AGENT_INFERENCE_NOTICE"
-                      onRetry={() => onSearch(turn.userQuery, 'assist')}
-                    />
+                    <div className="space-y-2">
+                      <ErrorState
+                        title={isAuthFailure(turn.synthesis) ? 'Please sign in again' : "We couldn't finish that search"}
+                        message={friendlyError(turn.synthesis)}
+                        onRetry={isAuthFailure(turn.synthesis) ? undefined : () => onSearch(turn.userQuery, 'assist')}
+                      />
+                      {isAuthFailure(turn.synthesis) && (
+                        <Link href="/login" className="inline-flex px-3 py-1.5 rounded-[5px] bg-[#0052FF] text-white text-xs font-bold">
+                          Sign in
+                        </Link>
+                      )}
+                    </div>
                   )}
                 </div>
               );
@@ -715,7 +733,9 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
             value={input}
             onChange={(e) => setInput(e.target.value)}
             disabled={isLoading}
-            placeholder="Command the AI Workbench..."
+            maxLength={500}
+            aria-label="Ask the shopping assistant"
+            placeholder="Ask for a product, e.g. earbuds under ₹3000"
             className="blade-input flex-1 min-w-0 w-full px-3.5 py-2.5 text-sm disabled:opacity-50 disabled:cursor-not-allowed"
           />
           <div className="flex items-center justify-end gap-2 shrink-0">

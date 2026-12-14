@@ -34,7 +34,7 @@ export interface WorkbenchTurn {
 
 // Past this the shopper gets a retryable error instead of an endless spinner.
 const CHAT_TIMEOUT_MS = 60_000;
-const DEFAULT_MODEL_PROFILE = 'OpenRouter Cloud LLM';
+const DEFAULT_MODEL_PROFILE = 'AI shopping assistant';
 const DEFAULT_ROUTING_STRATEGY = 'Dynamic ReAct Tool-Calling Multi-Agent Swarm';
 
 function generateId(): string {

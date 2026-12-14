@@ -155,7 +155,7 @@ function AICommerceWorkbench() {
               trackEvent('quick_prompt_executed', { query_length: q.length });
               executeQuery(q, 'assist');
             }}
-            totalCatalogCount={10247}
+            totalCatalogCount={0}
           />
 
           {/* Command Feed (replaces chatbot) */}
@@ -178,7 +178,7 @@ function AICommerceWorkbench() {
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 px-4 py-3 bg-[#141414] border border-[#27272A] rounded-xl">
             <div className="flex items-center gap-2.5">
               <span className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider font-mono">
-                Agent Swarm Telemetry & Knowledge Graph
+                Behind the Scenes: Agent Activity & Product Graph
               </span>
               <span className={`text-[10px] font-mono px-2 py-0.5 rounded-full font-bold ${showTelemetry ? 'bg-[#1E1E1E] text-[#A1A1AA] border border-[#27272A]' : 'bg-[#1E1E1E] text-[#71717A] border border-[#27272A]'}`}>
                 {showTelemetry ? 'VISIBLE' : 'HIDDEN'}
@@ -188,7 +188,7 @@ function AICommerceWorkbench() {
               onClick={handleToggleTelemetry}
               className="text-xs font-mono font-semibold px-3 py-1.5 rounded-blade bg-[#1E1E1E] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] transition-all cursor-pointer"
             >
-              {showTelemetry ? 'Hide Swarm & Graph' : 'Show Agent Telemetry & Execution Graph'}
+              {showTelemetry ? 'Hide Swarm & Graph' : 'Show how the agents worked'}
             </button>
           </div>
 

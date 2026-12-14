@@ -5,6 +5,7 @@ import { PageBanner } from '@/components/PageBanner';
 import React, { useState, useEffect } from 'react';
 import { Network, ShoppingBag, ShieldCheck, RotateCcw, CalendarClock, Scale, Activity, ArrowRightLeft, Database, Key, Loader2 } from 'lucide-react';
 import { motion, AnimatePresence } from 'framer-motion';
+import { useAuth } from '@/context/AuthContext';
 import { useConfig } from '@/context/ConfigContext';
 import { toast } from 'sonner';
 import { getApiEndpoint, authFetch } from '@/utils/apiConfig';
@@ -13,16 +14,18 @@ import { sharedA2AStream } from '@/utils/sharedA2AStream';
 import { BreadcrumbNav } from '@/components/BreadcrumbNav';
 
 const AGENTS = [
-  { id: 'orchestrator', name: 'Master Orchestrator', role: 'Delegation & Synthesis', color: 'text-blade-primary-accent', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
-  { id: 'commerce', name: 'Commerce Agent', role: 'Vector RAG & Catalog', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
-  { id: 'retention', name: 'Retention Agent', role: 'Policy & Math Judgement', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
-  { id: 'rollback', name: 'Saga Rollback', role: 'Transaction Reversal', color: 'text-orange-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: RotateCcw },
-  { id: 'mandate_executor', name: 'Mandate Executor', role: 'Recurring Payments', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: CalendarClock },
-  { id: 'negotiator', name: 'Negotiator Agent', role: 'Dynamic Pricing', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
+  { id: 'orchestrator', name: 'Master Orchestrator', role: 'Plans and combines answers', color: 'text-blade-primary-accent', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
+  { id: 'commerce', name: 'Commerce Agent', role: 'Finds products', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
+  { id: 'retention', name: 'Retention Agent', role: 'Checks return rules', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
+  { id: 'rollback', name: 'Refund Safety Net', role: 'Undoes failed payments', color: 'text-orange-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: RotateCcw },
+  { id: 'mandate_executor', name: 'Mandate Executor', role: 'Handles scheduled payments', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: CalendarClock },
+  { id: 'negotiator', name: 'Negotiator Agent', role: 'Negotiates price', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
 ];
 
 export default function AgentTracePage() {
   const { triggerSuccessModal, triggerSecurityModal } = useConfig();
+  const { user } = useAuth();
+  const isMerchantAdmin = user?.role === 'merchant_admin';
   const [messages, setMessages] = useState<any[]>([]);
   const [isPlaying, setIsPlaying] = useState(true);
   const [isSyncing, setIsSyncing] = useState(false);
@@ -244,11 +247,11 @@ export default function AgentTracePage() {
     <div className="min-h-screen bg-blade-canvas-bg text-blade-text-primary flex flex-col font-sans selection:bg-[#0052FF] selection:text-white">
       <div className="flex-1 w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-6 space-y-6">
         <main className="flex-1 flex flex-col gap-6 w-full max-w-full overflow-hidden transition-all duration-300">
-          <BreadcrumbNav items={[{ label: 'Agent Swarm Trace' }]} />
+          <BreadcrumbNav items={[{ label: 'Agent Activity' }]} />
           <PageBanner
-            title="Agent Swarm JSON-RPC Trace"
+            title="How the Agents Work Together"
             description="Monitor live multi-agent task routing, tool calls, and safety checks in real time."
-            badgeText="A2A Telemetry"
+            badgeText="Live Activity"
             BadgeIcon={Activity}
           >
             <div className="flex items-center gap-3">
@@ -281,7 +284,7 @@ export default function AgentTracePage() {
 
         <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 min-h-[400px]">
           <h3 className="text-sm font-mono text-blade-text-muted uppercase tracking-wider mb-6 flex items-center gap-2">
-            <ArrowRightLeft className="w-4 h-4" /> Live Message Bus
+            <ArrowRightLeft className="w-4 h-4" /> Live Agent Messages
           </h3>
           
           <div className="space-y-4">
@@ -339,7 +342,7 @@ export default function AgentTracePage() {
             </AnimatePresence>
             {messages.length === 0 && (
               <div className="flex items-center justify-center min-h-[160px] text-blade-text-muted font-mono text-xs">
-                Awaiting A2A traffic...
+                Waiting for agent activity...
               </div>
             )}
           </div>
@@ -359,6 +362,7 @@ export default function AgentTracePage() {
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
                 {swarmStats.active_negotiation_sessions} <span className="text-xs text-blade-text-muted">sessions</span>
               </div>
+{isMerchantAdmin && (
               <button
                 aria-label="Flush Negotiator State"
                 onClick={handleFlushNegotiator}
@@ -368,17 +372,19 @@ export default function AgentTracePage() {
                 {isFlushing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                 {isFlushing ? 'Flushing...' : 'Flush State'}
               </button>
+)}
             </div>
             
             <div className="p-4 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
               <div className="flex items-center gap-2 mb-2 text-orange-500">
                 <RotateCcw className="w-5 h-5" />
-                <h4 className="font-bold text-sm">Saga Rollback</h4>
+                <h4 className="font-bold text-sm">Refund Safety Net</h4>
               </div>
               <p className="text-xs text-blade-text-muted font-mono mb-3">Pending Reversals</p>
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
                 {swarmStats.pending_reversals} <span className="text-xs text-blade-text-muted">txns</span>
               </div>
+{isMerchantAdmin && (
               <button
                 aria-label="Force Sync Saga Rollback"
                 onClick={handleForceSync}
@@ -388,6 +394,7 @@ export default function AgentTracePage() {
                 {isSyncing ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                 {isSyncing ? 'Syncing...' : 'Force Sync'}
               </button>
+)}
             </div>
 
             <div className="p-4 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
@@ -399,6 +406,7 @@ export default function AgentTracePage() {
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
                 {swarmStats.recurring_mandates_count} <span className="text-xs text-blade-text-muted">jobs</span>
               </div>
+{isMerchantAdmin && (
               <button
                 aria-label="Execute Batch Mandates"
                 onClick={handleExecuteBatch}
@@ -408,6 +416,7 @@ export default function AgentTracePage() {
                 {isBatching ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
                 {isBatching ? 'Executing...' : 'Execute Batch'}
               </button>
+)}
             </div>
           </div>
         </div>

@@ -1,7 +1,7 @@
 import type { TelemetrySnapshot, SubAgentRecord } from '@/types/workbench.types';
 
 export const DEFAULT_SNAPSHOT: TelemetrySnapshot = {
-  activeModel: 'OpenRouter Cloud LLM',
+  activeModel: 'AI shopping assistant',
   vectorIndexCount: 10032,
   vectorQueryLatencyMs: 0,
   gatingDailyUsedInr: 0,

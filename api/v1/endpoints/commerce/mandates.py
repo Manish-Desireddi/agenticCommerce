@@ -15,6 +15,9 @@ from retrieval.chroma_store import chroma_catalog_store
 
 from .schemas import BatchMandateRequest, CreateMandateRequest, GenerateOtpRequest, VerifyMandateRequest, VerifyOtpRequest
 
+import logging
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 
@@ -143,7 +146,8 @@ async def create_mandate(
                 db.add(record)
                 await db.commit()
         except Exception as e:
-            raise HTTPException(status_code=500, detail=f"Failed to persist mandate: {e}")
+            logger.exception("mandate persist failed")
+            raise HTTPException(status_code=500, detail="Could not save the mandate. Please try again.")
 
     return {
         "status": "created",

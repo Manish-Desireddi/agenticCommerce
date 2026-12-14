@@ -17,26 +17,21 @@ export const SecurityModal: React.FC = () => {
     setMounted(true);
   }, []);
 
-  useBodyScrollLock(securityModal.isOpen);
-  const dialogRef = useDialogA11y<HTMLDivElement>(securityModal.isOpen, closeSecurityModal);
+  // The scroll lock and focus trap must follow what is actually rendered. Taking them for a dialog that
+  // is suppressed below leaves the page unscrollable behind nothing.
+  const suppressedOnRoute =
+    securityModal.type === 'session_expired' &&
+    typeof window !== 'undefined' &&
+    ['/', '/products', '/terms', '/privacy', '/login'].includes(window.location.pathname || '') ||
+    (securityModal.type === 'session_expired' &&
+      typeof window !== 'undefined' &&
+      (window.location.pathname || '').startsWith('/product/'));
+  const isVisible = securityModal.isOpen && mounted && !suppressedOnRoute;
 
-  if (!securityModal.isOpen || !mounted || typeof document === 'undefined') return null;
+  useBodyScrollLock(isVisible);
+  const dialogRef = useDialogA11y<HTMLDivElement>(isVisible, closeSecurityModal);
 
-  // Suppress session expired popup on public storefront routes
-  if (typeof window !== 'undefined' && securityModal.type === 'session_expired') {
-    const pathname = window.location.pathname || '';
-    const isPublicStorefront =
-      pathname === '/' ||
-      pathname === '/products' ||
-      pathname.startsWith('/product/') ||
-      pathname === '/terms' ||
-      pathname === '/privacy' ||
-      pathname === '/login';
-
-    if (isPublicStorefront) {
-      return null;
-    }
-  }
+  if (!isVisible || typeof document === 'undefined') return null;
 
   const isPermission = securityModal.type === 'permission_denied';
   const descLower = (securityModal.description || '').toLowerCase();

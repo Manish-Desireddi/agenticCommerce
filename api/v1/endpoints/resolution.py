@@ -18,6 +18,9 @@ from agents.base import AgentTask, AgentExecutionResult
 from services.resolution_adjudication import adjudicate_claim
 
 
+import logging
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 # Baseline DB facts + one 1.8s LLM adjudication call + firewall. Exceeding this is infra failure (504).
@@ -329,8 +332,9 @@ async def evaluate_claim(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("claim evaluation failed")
         log_debug_telemetry("claim_evaluation_error", {"error": str(e)})
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="We could not evaluate this claim right now. Please try again.")
 
 
 @router.post("/execute-action", summary="Execute Bounded Retention Action via Agentic Commerce APIs")
@@ -387,8 +391,9 @@ async def execute_action(
     except Exception as e:
         if x_idempotency_key:
             await idempotency_engine.release_async(x_idempotency_key)
+        logger.exception("resolution execution failed")
         log_debug_telemetry("resolution_execution_error", {"error": str(e)})
-        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(e))
+        raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail="We could not complete this resolution right now. Please try again.")
 
 
 @router.get("/audit-trail", summary="Fetch Resolution Audit Records")

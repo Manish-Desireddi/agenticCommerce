@@ -12,6 +12,9 @@ from core.telemetry import log_debug_telemetry
 from core.config import settings
 from services.order_lifecycle import advance_order, simulation_allowed
 
+import logging
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 class OrderItem(BaseModel):
@@ -91,10 +94,11 @@ async def list_user_orders(
             await db.commit()
         return summaries
     except Exception as e:
+        logger.exception("list orders failed")
         log_debug_telemetry("list_orders_error", {"error": str(e)})
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Unable to retrieve orders: {str(e)}"
+            detail="We could not load your orders right now. Please try again shortly."
         )
 
 @router.get("/{order_id}/items", response_model=List[OrderItem], summary="Get Order Items")

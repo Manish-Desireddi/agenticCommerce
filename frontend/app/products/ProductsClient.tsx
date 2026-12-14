@@ -247,11 +247,11 @@ export default function ProductsClient() {
 
           {/* Catalog Header Banner */}
           <PageBanner
-            title="Merchant Inventory & Product Explorer"
+            title="Browse the Catalog"
             description="Search the catalog in plain language, see live stock, and negotiate the price."
             badgeText="VERIFIED MERCHANT CATALOG"
             BadgeIcon={LayoutGrid}
-            statsLabel="Active SKUs:"
+            statsLabel="In catalog:"
             statsValue={`${totalDisplayCount === null ? '…' : totalDisplayCount.toLocaleString('en-IN')} Products`}
           />
 
@@ -290,7 +290,7 @@ export default function ProductsClient() {
                   size="md"
                   icon={<ArrowDownUp className="w-3.5 h-3.5" />}
                   options={[
-                    { value: 'relevance', label: 'Relevance / Hybrid' },
+                    { value: 'relevance', label: 'Best match' },
                     { value: 'price_asc', label: 'Price: Low to High' },
                     { value: 'price_desc', label: 'Price: High to Low' },
                   ]}

@@ -11,6 +11,9 @@ from core.security import AuthenticatedIdentity, get_verified_caller, get_option
 from core.secret_box import encrypt_secret
 from core.redis_client import get_async_redis_client
 
+import logging
+logger = logging.getLogger(__name__)
+
 router = APIRouter()
 
 _PER_USER_CONFIG_FIELDS = {"transaction_single_limit_inr", "transaction_daily_cap_inr"}
@@ -140,9 +143,10 @@ async def set_openrouter_key(
             "user_id": user_id
         }
     except Exception as e:
+        logger.exception("openrouter key persist failed")
         raise HTTPException(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
-            detail=f"Failed to persist OpenRouter API key: {str(e)}"
+            detail="Could not save the API key. Please try again."
         )
 
 
@@ -215,9 +219,10 @@ async def update_dynamic_config(
     except HTTPException:
         raise
     except Exception as e:
+        logger.exception("runtime config update failed")
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
-            detail=f"Failed to update runtime configuration: {str(e)}"
+            detail="Could not update settings. Check the values and try again."
         )
 
 

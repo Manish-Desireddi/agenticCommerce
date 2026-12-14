@@ -1284,13 +1284,13 @@ export function ResolutionClient() {
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#0052FF]" />
                 <span className="text-xs font-mono font-bold text-[#FAFAFA] uppercase tracking-wider">
-                  Audit Verification Engine
+                  Claim Checker
                 </span>
               </div>
               {auditSource === 'deterministic_rubric' && (
                 <div className="px-2.5 py-1 rounded border border-transparent bg-[#059669] text-white text-xs font-mono font-bold flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#FFFFFF]" />
-                  <span>Deterministic Statutory Rubric</span>
+                  <span>Rule-based decision</span>
                 </div>
               )}
             </div>

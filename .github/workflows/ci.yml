@@ -6,6 +6,14 @@ on:
   pull_request:
     branches: [ main ]
 
+permissions:
+  contents: read
+
+# A newer push to the same ref supersedes the run in flight.
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   backend-tests:
     name: Backend Test Suite (Pytest)
@@ -51,9 +59,24 @@ jobs:
         working-directory: ./frontend
         run: npm ci
 
+      - name: Type-check
+        working-directory: ./frontend
+        run: npx tsc --noEmit
+
       - name: Build Next.js Application
         working-directory: ./frontend
         env:
           NEXT_PUBLIC_ENVIRONMENT: production
           NEXT_PUBLIC_API_URL: https://agentic-commerce-server.onrender.com/api/v1
         run: npm run build
+
+  # Single required check: protect main on this job name, so adding or renaming test jobs never weakens the gate.
+  ci-gate:
+    name: CI Gate
+    runs-on: ubuntu-latest
+    needs: [backend-tests, frontend-build]
+    if: always()
+    steps:
+      - name: Require every job to pass
+        run: |
+          test "${{ needs.backend-tests.result }}" = "success" && test "${{ needs.frontend-build.result }}" = "success"

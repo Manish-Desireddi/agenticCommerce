@@ -41,7 +41,7 @@ jobs:
           ENVIRONMENT: test
           JWT_SECRET_KEY: test-secret-key-that-is-at-least-32-chars-long-for-ci
         run: |
-          pytest tests/ -v
+          python -m pytest tests/ -v
 
   frontend-build:
     name: Frontend Production Build (Next.js)

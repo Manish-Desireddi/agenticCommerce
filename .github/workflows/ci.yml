@@ -18,6 +18,12 @@ jobs:
   backend-tests:
     name: Backend Test Suite (Pytest)
     runs-on: ubuntu-latest
+    services:
+      redis:
+        image: redis:7-alpine
+        ports: ['6379:6379']
+        options: >-
+          --health-cmd "redis-cli ping" --health-interval 5s --health-timeout 3s --health-retries 10
     steps:
       - name: Checkout Codebase
         uses: actions/checkout@v4
@@ -48,6 +54,7 @@ jobs:
       - name: Execute Pytest Suite
         env:
           ENVIRONMENT: test
+          REDIS_URL: redis://localhost:6379/0
           JWT_SECRET_KEY: test-secret-key-that-is-at-least-32-chars-long-for-ci
         run: |
           .venv/bin/python -m pytest tests/ -v

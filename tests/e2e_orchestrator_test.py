@@ -31,9 +31,17 @@ async def test_a2a_pubsub_correlation_delay():
                 reply = json.loads(raw) if isinstance(raw, str) else raw
                 return json.loads(reply) if isinstance(reply, str) else reply
 
+    # broadcaster 0.3.1's Redis listener can park itself if listen() returns before the first SUBSCRIBE lands;
+    # a fresh subscription re-arms it, so retry on a short deadline instead of waiting on one handle.
     publisher = asyncio.create_task(publish_reply())
+    response = None
     try:
-        response = await asyncio.wait_for(receive_reply(), timeout=10)
+        for _ in range(5):
+            try:
+                response = await asyncio.wait_for(receive_reply(), timeout=2)
+                break
+            except asyncio.TimeoutError:
+                continue
     finally:
         publisher.cancel()
 

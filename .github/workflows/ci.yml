@@ -18,6 +18,7 @@ jobs:
   backend-tests:
     name: Backend Test Suite (Pytest)
     runs-on: ubuntu-latest
+    timeout-minutes: 15
     services:
       redis:
         image: redis:7-alpine
@@ -57,7 +58,7 @@ jobs:
           REDIS_URL: redis://localhost:6379/0
           JWT_SECRET_KEY: test-secret-key-that-is-at-least-32-chars-long-for-ci
         run: |
-          .venv/bin/python -m pytest tests/ -v
+          .venv/bin/python -m pytest tests/ -v --timeout=60 --timeout-method=thread
 
   frontend-build:
     name: Frontend Production Build (Next.js)

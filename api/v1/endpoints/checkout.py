@@ -87,15 +87,6 @@ def compute_tranches(total_amount_inr: float, ceiling_inr: float = RAZORPAY_TEST
         ]
 
     count = math.ceil(total_amount_inr / ceiling_inr)
-    milestone_names = [
-        "Milestone 1: Procurement & Reservation Lock",
-        "Milestone 2: Security & Allocation Verification",
-        "Milestone 3: Quality Compliance & Packaging",
-        "Milestone 4: Dispatch & Transit Handover",
-        "Milestone 5: Final Delivery Clearance",
-        "Milestone 6: Extended Warranty Activation",
-    ]
-
     remaining = total_amount_inr
     tranches = []
     for i in range(1, count + 1):
@@ -105,7 +96,8 @@ def compute_tranches(total_amount_inr: float, ceiling_inr: float = RAZORPAY_TEST
             tranche_amt = round(ceiling_inr, 2)
             remaining -= tranche_amt
 
-        name = milestone_names[i - 1] if i - 1 < len(milestone_names) else f"Milestone {i}: Tranche Settlement"
+        # Tranches exist only because the gateway caps one payment; they are installments, not delivery stages.
+        name = f"Payment {i} of {count}"
         tranches.append(
             TrancheItem(
                 tranche_index=i,

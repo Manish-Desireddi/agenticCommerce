@@ -136,3 +136,213 @@ def test_negotiated_deal_is_stored_only_under_the_shoppers_own_key():
     from api.v1.endpoints.commerce import negotiation
     src = inspect.getsource(negotiation.negotiate_price)
     assert 'f"nego:{req.product_id}"' not in src and "nego:test_session" not in src and 'f"nego:{session_id}"' not in src
+
+
+# ── step-up, config scope, guest identity, claims, leases ──────────────────
+
+class _TokenStore:
+    """In-memory stand-in for the Redis step-up token store (external boundary)."""
+    def __init__(self, data=None):
+        self.data = data or {}
+
+    def get(self, key):
+        return self.data.get(key)
+
+
+def _step_up_ok(token, user, store):
+    from services.transaction_gating import transaction_gating
+    with patch("services.transaction_gating.get_sync_redis_client", return_value=store):
+        res = transaction_gating.evaluate_checkout_intent(
+            amount_inr=150000.0, product_id=PRODUCT_ID, user_intent="big purchase", user_id=user,
+            step_up_verified=True, hitl_confirmed=True, step_up_pin="123456", step_up_token=token,
+        )
+    return res["approved"]
+
+
+def test_client_flags_pin_and_token_lookalikes_do_not_clear_step_up():
+    assert not _step_up_ok("step_tok_forged", "u1", _TokenStore())
+    assert not _step_up_ok(None, "u1", _TokenStore())
+
+
+def test_server_issued_step_up_token_is_bound_to_its_user():
+    import json
+    store = _TokenStore({"stepup:token:step_tok_real": json.dumps({"user_id": "u1"})})
+    assert _step_up_ok("step_tok_real", "u1", store)
+    assert not _step_up_ok("step_tok_real", "u2", store)
+
+
+def test_shopper_cannot_change_shared_runtime_config_but_can_set_own_limits():
+    uid, h = _caller()
+    denied = client.patch("/api/v1/config", json={"temperature": 1.9, "active_model_id": "x/y"}, headers=h)
+    assert denied.status_code == 403
+    ok = client.patch("/api/v1/config", json={"transaction_single_limit_inr": 5000.0}, headers=h)
+    assert ok.status_code == 200
+    from core.config import settings
+    assert settings.transaction_single_limit_inr != 5000.0
+
+
+def test_guest_id_is_reused_only_with_its_server_issued_key():
+    first = client.post("/api/v1/auth/guest", json={}).json()
+    gid, key = first["user_id"], first["guest_key"]
+    assert client.post("/api/v1/auth/guest", json={"guest_id": gid, "guest_key": key}).json()["user_id"] == gid
+    assert client.post("/api/v1/auth/guest", json={"guest_id": gid}).json()["user_id"] != gid
+    assert client.post("/api/v1/auth/guest", json={"guest_id": gid, "guest_key": "0" * 64}).json()["user_id"] != gid
+
+
+def test_claim_on_unknown_order_is_404_outside_test_env():
+    from core.config import settings
+    uid, h = _caller()
+    with patch.object(settings, "environment", "development"):
+        res = client.post("/api/v1/commerce/resolution/evaluate-claim", headers=h, json={
+            "order_id": f"ord_never_existed_{uuid.uuid4().hex[:6]}", "product_id": PRODUCT_ID,
+            "claim_reason": "arrived broken", "days_since_delivery": 1,
+        })
+    assert res.status_code == 404
+
+
+@pytest.mark.asyncio
+async def test_lease_prices_only_its_negotiated_quantity_user_and_product():
+    import json, time
+    from api.v1.endpoints.commerce.payments import _lease_unit_price
+
+    class _Redis:
+        def __init__(self, lease): self.lease = lease
+        async def get(self, key): return json.dumps(self.lease)
+
+    lease = {"lease_id": "lease_a", "user_id": "u1", "product_id": "p1", "accepted": True,
+             "quantity": 3, "agreed_price_inr": 80.0, "expires_at": time.time() + 60}
+    r = _Redis(lease)
+    assert await _lease_unit_price(r, "lease_a", "u1", "p1", 3) == 80.0
+    assert await _lease_unit_price(r, "lease_a", "u1", "p1", 1) is None
+    assert await _lease_unit_price(r, "lease_a", "u2", "p1", 3) is None
+    assert await _lease_unit_price(r, "lease_a", "u1", "p2", 3) is None
+    assert await _lease_unit_price(_Redis({**lease, "accepted": False}), "lease_a", "u1", "p1", 3) is None
+    assert await _lease_unit_price(_Redis({**lease, "expires_at": time.time() - 1}), "lease_a", "u1", "p1", 3) is None
+
+
+# ── order lifecycle, stock, installments ───────────────────────────────────
+
+def test_paid_order_walks_the_delivery_clock_and_is_never_instantly_delivered():
+    import datetime
+    from types import SimpleNamespace
+    from core.config import settings
+    from services.order_lifecycle import advance_order, expected_status
+
+    t0 = datetime.datetime(2026, 12, 1, tzinfo=datetime.timezone.utc)
+    span = settings.demo_delivery_minutes * 60
+    at = lambda f: t0 + datetime.timedelta(seconds=span * f)
+    assert expected_status(t0, t0) == "PROCESSING"
+    assert expected_status(t0, at(0.3)) == "SHIPPED"
+    assert expected_status(t0, at(0.7)) == "OUT_FOR_DELIVERY"
+    assert expected_status(t0, at(1.0)) == "DELIVERED"
+
+    order = SimpleNamespace(delivery_status="PROCESSING", order_date=t0, delivered_at=None)
+    assert advance_order(order, at(1.2)) and order.delivery_status == "DELIVERED"
+    assert order.delivered_at == at(1.0)
+
+
+def test_lifecycle_never_overwrites_refunds_or_resolutions():
+    import datetime
+    from types import SimpleNamespace
+    from services.order_lifecycle import advance_order
+    t0 = datetime.datetime(2026, 1, 1, tzinfo=datetime.timezone.utc)
+    for status in ("REFUNDED", "ROLLED_BACK", "RESOLVED_REFUND", "DELIVERED"):
+        order = SimpleNamespace(delivery_status=status, order_date=t0, delivered_at=None)
+        assert advance_order(order) is False and order.delivery_status == status
+
+
+@pytest.mark.asyncio
+async def test_settlement_decrements_stock_and_oversell_is_refused_before_capture():
+    from database.models import ProductRecord
+    sku = f"prod_stock_{uuid.uuid4().hex[:6]}"
+    async with AsyncSessionLocal() as db:
+        db.add(ProductRecord(id=sku, sku=sku, title="Stock test", category="Tech Accessories", price_inr=100.0, stock_quantity=1, in_stock=True))
+        await db.commit()
+    uid, h = _caller()
+
+    def body(order_id):
+        net, pay = 100.0, f"pay_{uuid.uuid4().hex[:8]}"
+        b = _body(uid, net, order_id=order_id, pay_id=pay, rzp_order=f"order_{uuid.uuid4().hex[:8]}", product_id=sku)
+        b["gating_signature"] = _policy_signature(order_id, net, 0.0, b["razorpay_order_id"], sku, 1, uid)
+        return b
+
+    first_id, second_id = f"ORD-S-{uuid.uuid4().hex[:6]}", f"ORD-S-{uuid.uuid4().hex[:6]}"
+    assert _post(h, body(first_id)).status_code == 200
+    async with AsyncSessionLocal() as db:
+        rec = (await db.execute(select(ProductRecord).filter_by(id=sku))).scalars().first()
+    assert rec.stock_quantity == 0 and rec.in_stock is False
+    second = _post(h, body(second_id))
+    assert second.status_code >= 400
+    async with AsyncSessionLocal() as db:
+        assert (await db.execute(select(OrderRecord).filter_by(order_id=second_id))).scalars().first() is None
+
+
+def test_tranches_are_labelled_as_payments_not_fulfilment_stages():
+    from api.v1.endpoints.checkout import compute_tranches
+    names = [t.milestone_name for t in compute_tranches(95000.0)]
+    assert names == ["Payment 1 of 3", "Payment 2 of 3", "Payment 3 of 3"]
+
+
+def test_mandate_list_is_scoped_to_the_caller():
+    uid, h = _caller()
+    res = client.get("/api/v1/commerce/mandates", headers=h)
+    assert res.status_code == 200 and res.json() == {"mandates": []}
+
+
+def test_every_frontend_endpoint_has_a_backend_route_and_method():
+    """Guards the 404/405 console errors: the profile page called a GET that only existed as POST."""
+    spec = client.get("/openapi.json").json()["paths"]
+    have = {(p.replace("/api/v1", ""), m.upper()) for p, ops in spec.items() for m in ops}
+    needed = [("/commerce/mandates", "GET"), ("/auth/profile", "GET"), ("/stream/ticket", "POST"), ("/commerce/swarm-stats", "GET")]
+    assert [n for n in needed if n not in have] == []
+
+
+# ── secrets at rest and shared-setting access ──────────────────────────────
+
+def test_secret_box_round_trips_and_never_stores_plaintext():
+    from core.secret_box import decrypt_secret, encrypt_secret
+    sealed = encrypt_secret("sk-or-v1-abcdef123456")
+    assert sealed.startswith("enc:v1:") and "abcdef123456" not in sealed
+    assert decrypt_secret(sealed) == "sk-or-v1-abcdef123456"
+    assert encrypt_secret("sk-or-v1-abcdef123456") != sealed  # fresh nonce each time
+
+
+def test_secret_box_reads_legacy_plaintext_and_rejects_tampering():
+    from core.secret_box import decrypt_secret, encrypt_secret
+    assert decrypt_secret("sk-legacy-plain") == "sk-legacy-plain"
+    sealed = encrypt_secret("secret-value")
+    tampered = sealed[:-4] + ("AAAA" if not sealed.endswith("AAAA") else "BBBB")
+    assert decrypt_secret(tampered) is None
+    assert decrypt_secret(None) is None
+
+
+def test_config_never_describes_the_operator_key_to_shoppers():
+    uid, h = _caller()
+    body = client.get("/api/v1/config", headers=h).json()
+    assert body.get("masked_key") in (None, "")
+    anon = client.get("/api/v1/config").json()
+    assert anon.get("masked_key") in (None, "")
+
+
+def test_shopper_cannot_switch_the_shared_model():
+    uid, h = _caller()
+    res = client.patch("/api/v1/models/active", json={"model_id": "openrouter/free"}, headers=h)
+    assert res.status_code == 403
+
+
+@pytest.mark.asyncio
+async def test_saved_user_key_is_stored_encrypted_and_used_server_side():
+    from api.v1.endpoints.resolution import aget_user_openrouter_api_key, _USER_KEY_CACHE
+    from core.secret_box import encrypt_secret
+    from core.security import AuthenticatedIdentity
+    uid = f"usr_key_{uuid.uuid4().hex[:8]}"
+    async with AsyncSessionLocal() as db:
+        db.add(UserSettingRecord(user_id=uid, openrouter_api_key=encrypt_secret("sk-or-v1-mine")))
+        await db.commit()
+    _USER_KEY_CACHE.pop(uid, None)
+    ident = AuthenticatedIdentity(sub=uid, user_id=uid, email=f"{uid}@test.internal", role="shopper")
+    # A key in a request header is ignored; only the stored, decrypted key is used.
+    assert await aget_user_openrouter_api_key(ident, "sk-or-v1-from-header") == "sk-or-v1-mine"
+    async with AsyncSessionLocal() as db:
+        raw = (await db.execute(select(UserSettingRecord.openrouter_api_key).filter_by(user_id=uid))).scalar()
+    assert raw.startswith("enc:v1:")

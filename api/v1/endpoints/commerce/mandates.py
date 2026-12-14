@@ -18,6 +18,27 @@ from .schemas import BatchMandateRequest, CreateMandateRequest, GenerateOtpReque
 router = APIRouter()
 
 
+@router.get("/mandates", summary="List the caller's recurring mandates")
+async def list_mandates(caller: AuthenticatedIdentity = Depends(get_verified_caller)):
+    from sqlalchemy import select
+    from database.models import AsyncSessionLocal, MandateRecord
+    uid = caller.user_id or caller.sub
+    stmt = select(MandateRecord).order_by(MandateRecord.created_at.desc()).limit(50)
+    if caller.role != "merchant_admin":
+        stmt = stmt.where(MandateRecord.user_id == uid)
+    async with AsyncSessionLocal() as db:
+        rows = (await db.execute(stmt)).scalars().all()
+    iso = lambda dt: dt.isoformat() if dt else None
+    return {"mandates": [
+        {
+            "mandate_id": m.mandate_id, "product_id": m.product_id, "product_title": m.product_title,
+            "quantity": m.quantity, "frequency_days": m.frequency_days, "unit_price_inr": m.unit_price_inr,
+            "discount_pct": m.discount_pct, "max_amount_inr": m.max_amount_inr, "status": m.status,
+            "next_execution_at": iso(m.next_execution_at), "last_executed_at": iso(m.last_executed_at),
+        } for m in rows
+    ]}
+
+
 @router.post("/mandates/create", summary="Create Persistent Commerce Mandate")
 @router.post("/mandates", summary="Create Persistent Commerce Mandate")
 async def create_mandate(
@@ -248,6 +269,8 @@ async def verify_step_up_otp(
     otp_input = str(req.otp).strip()
 
     aredis = await get_async_redis_client()
+    if not aredis:
+        raise HTTPException(status_code=503, detail="Step-up verification store unavailable.")
     matched = False
     if aredis:
         try:
@@ -261,9 +284,6 @@ async def verify_step_up_otp(
         except Exception:
             pass
 
-    if not matched and settings.environment.lower() != "production" and otp_input in ("123456", "000000"):
-        matched = True
-
     if not matched:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -271,16 +291,15 @@ async def verify_step_up_otp(
         )
 
     token = f"step_tok_{uuid.uuid4().hex}"
-    if aredis:
-        try:
-            tok_data = json.dumps({
-                "user_id": user_id,
-                "order_ref": order_ref,
-                "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
-            })
-            await aredis.setex(f"stepup:token:{token}", 900, tok_data)
-        except Exception:
-            pass
+    try:
+        tok_data = json.dumps({
+            "user_id": user_id,
+            "order_ref": order_ref,
+            "verified_at": datetime.datetime.now(datetime.timezone.utc).isoformat()
+        })
+        await aredis.setex(f"stepup:token:{token}", 900, tok_data)
+    except Exception:
+        raise HTTPException(status_code=503, detail="Step-up verification store unavailable; no token was issued.")
 
     return {
         "success": True,

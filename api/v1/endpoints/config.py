@@ -7,10 +7,13 @@ from pydantic import BaseModel, Field
 from core.config import settings, DynamicConfigUpdate
 from core.llm_provider import llm_provider
 from core.telemetry import log_debug_telemetry
-from core.security import AuthenticatedIdentity, get_verified_caller
+from core.security import AuthenticatedIdentity, get_verified_caller, get_optional_identity
+from core.secret_box import encrypt_secret
 from core.redis_client import get_async_redis_client
 
 router = APIRouter()
+
+_PER_USER_CONFIG_FIELDS = {"transaction_single_limit_inr", "transaction_daily_cap_inr"}
 
 
 class OpenRouterKeyRequest(BaseModel):
@@ -48,60 +51,12 @@ def mask_api_key(key: Optional[str]) -> Optional[str]:
     return f"{prefix}••••••••{suffix}"
 
 
-async def apersist_openrouter_key(key: str) -> None:
-    """
-    Persist OpenRouter API key primarily to distributed Upstash Redis
-    to eliminate ephemeral disk dependency on container platforms.
-    Also best-effort updates local .env if writable (for local dev parity).
-    """
-    # 1. Primary: Distributed Redis persistence
-    aredis = await get_async_redis_client()
-    if aredis:
-        try:
-            await aredis.set("config:openrouter_api_key", key)
-        except Exception as e:
-            log_debug_telemetry("redis_key_persist_error", {"error": str(e)})
-
-    # 2. Secondary: Safe local .env persistence if permitted
-    try:
-        env_path = os.path.abspath(os.path.join(os.path.dirname(__file__), "../../../.env"))
-        lines: List[str] = []
-        found = False
-
-        if os.path.exists(env_path):
-            with open(env_path, "r", encoding="utf-8") as f:
-                lines = f.readlines()
-
-        new_lines = []
-        for line in lines:
-            if line.strip().startswith("OPENROUTER_API_KEY="):
-                new_lines.append(f"OPENROUTER_API_KEY={key}\n")
-                found = True
-            else:
-                new_lines.append(line)
-
-        if not found:
-            if new_lines and not new_lines[-1].endswith("\n"):
-                new_lines[-1] += "\n"
-            new_lines.append("\n# ─── OpenRouter Cloud LLM ───────────────────────────────────────────\n")
-            new_lines.append(f"OPENROUTER_API_KEY={key}\n")
-            new_lines.append("OPENROUTER_DEFAULT_MODEL=meta-llama/llama-3.1-70b-instruct\n")
-
-        temp_path = f"{env_path}.tmp"
-        with open(temp_path, "w", encoding="utf-8") as f:
-            f.writelines(new_lines)
-
-        os.replace(temp_path, env_path)
-    except Exception as e:
-        log_debug_telemetry("env_file_persist_fallback", {"error": str(e)})
-
-
 @router.get("", summary="Get Current Dynamic Runtime Configuration")
-async def get_dynamic_config() -> Dict[str, Any]:
-    """Retrieve active runtime configuration parameters, OpenRouter status, and gating limits."""
+async def get_dynamic_config(caller: Optional[AuthenticatedIdentity] = Depends(get_optional_identity)) -> Dict[str, Any]:
+    """Runtime configuration. The operator's key is only ever described (masked) to merchant admins."""
     active_key = settings.openrouter_api_key or os.environ.get("OPENROUTER_API_KEY", "")
-    masked = mask_api_key(active_key)
-    
+    masked = mask_api_key(active_key) if (caller and caller.role == "merchant_admin") else None
+
     return {
         "environment": settings.environment,
         "active_model_id": settings.active_model_id,
@@ -143,10 +98,12 @@ async def set_openrouter_key(
         user_id = caller.user_id or caller.sub
         from core.redis_client import get_async_redis_client
         aredis = await get_async_redis_client()
+        sealed_key = encrypt_secret(raw_key)
+        from api.v1.endpoints.resolution import _USER_KEY_CACHE
+        _USER_KEY_CACHE.pop(user_id, None)
         if aredis:
             try:
-                await aredis.set(f"config:{user_id}:openrouter_api_key", raw_key)
-                await aredis.set(f"config:{user_id}", json.dumps({"openrouter_api_key": raw_key}), ex=86400)
+                await aredis.set(f"config:{user_id}:openrouter_api_key", sealed_key)
             except Exception as re:
                 log_debug_telemetry("redis_user_key_persist_error", {"error": str(re)})
 
@@ -161,14 +118,14 @@ async def set_openrouter_key(
             if not usr:
                 usr = UserSettingsRecord(
                     user_id=user_id,
-                    openrouter_api_key=raw_key,
+                    openrouter_api_key=sealed_key,
                     store_credit_balance_inr=0.0,
                     created_at=now,
                     updated_at=now
                 )
                 db.add(usr)
             else:
-                usr.openrouter_api_key = raw_key
+                usr.openrouter_api_key = sealed_key
                 usr.updated_at = now
             await db.commit()
 
@@ -194,14 +151,44 @@ async def update_dynamic_config(
     update_data: DynamicConfigUpdate,
     caller: AuthenticatedIdentity = Depends(get_verified_caller)
 ) -> Dict[str, Any]:
-    """Dynamically modify transaction bounds and inference parameters at runtime with Redis backing scoped to merchant."""
+    """Merchant admins change the shared runtime (model, sampling, limits). Shoppers may only set their own
+    spend limits, stored per user; anything else would reconfigure the demo for every other visitor."""
     try:
-        updated = settings.update_dynamic_config(update_data)
         user_id = caller.user_id or caller.sub
-        
-        # Persist dynamic config overrides to Redis per-user and global
         from core.redis_client import get_async_redis_client
         aredis = await get_async_redis_client()
+
+        if caller.role != "merchant_admin":
+            requested = update_data.model_dump(exclude_unset=True, exclude_none=True)
+            shared_fields = sorted(set(requested) - _PER_USER_CONFIG_FIELDS)
+            if shared_fields:
+                raise HTTPException(
+                    status_code=status.HTTP_403_FORBIDDEN,
+                    detail=f"Shared runtime settings ({', '.join(shared_fields)}) require merchant admin authority.",
+                )
+            updated = {k: v for k, v in requested.items() if k in _PER_USER_CONFIG_FIELDS}
+            if aredis and updated:
+                existing = {}
+                try:
+                    existing = json.loads(await aredis.get(f"config:{user_id}") or "{}")
+                except Exception:
+                    existing = {}
+                limits = {"single_limit_inr": updated.get("transaction_single_limit_inr"),
+                          "daily_cap_inr": updated.get("transaction_daily_cap_inr")}
+                existing.update({k: v for k, v in limits.items() if v is not None})
+                await aredis.set(f"config:{user_id}", json.dumps(existing))
+            effective = {
+                "transaction_single_limit_inr": updated.get("transaction_single_limit_inr", settings.transaction_single_limit_inr),
+                "transaction_daily_cap_inr": updated.get("transaction_daily_cap_inr", settings.transaction_daily_cap_inr),
+            }
+            return {
+                "status": "success",
+                "message": "Personal spend limits updated",
+                "updated_fields": updated,
+                "active_config": effective,
+            }
+
+        updated = settings.update_dynamic_config(update_data)
         if aredis and updated:
             try:
                 payload = json.dumps(updated)
@@ -225,6 +212,8 @@ async def update_dynamic_config(
                 "active_model_id": settings.active_model_id,
             }
         }
+    except HTTPException:
+        raise
     except Exception as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
@@ -236,22 +225,24 @@ async def update_dynamic_config(
 async def reset_dynamic_config(
     caller: AuthenticatedIdentity = Depends(get_verified_caller)
 ) -> Dict[str, Any]:
-    """Reset all dynamic configuration options to default system profiles and clear Redis overrides."""
-    settings.transaction_single_limit_inr = 250000.0
-    settings.transaction_daily_cap_inr = 500000.0
-    settings.temperature = 0.7
-    settings.max_tokens = 512
-    settings.top_p = 0.95
-    settings.debug = False
-    settings.active_model_id = f"openrouter/{settings.openrouter_default_model}" if not settings.openrouter_default_model.startswith("openrouter/") else settings.openrouter_default_model
-    
+    """Admins reset the shared runtime to defaults; shoppers only clear their own personal limits."""
+    if caller.role == "merchant_admin":
+        settings.transaction_single_limit_inr = 250000.0
+        settings.transaction_daily_cap_inr = 500000.0
+        settings.temperature = 0.7
+        settings.max_tokens = 512
+        settings.top_p = 0.95
+        settings.debug = False
+        settings.active_model_id = f"openrouter/{settings.openrouter_default_model}" if not settings.openrouter_default_model.startswith("openrouter/") else settings.openrouter_default_model
+
     user_id = caller.user_id or caller.sub
     from core.redis_client import get_async_redis_client
     aredis = await get_async_redis_client()
     if aredis:
         try:
             await aredis.delete(f"config:{user_id}")
-            await aredis.delete("config:runtime_overrides")
+            if caller.role == "merchant_admin":
+                await aredis.delete("config:runtime_overrides")
         except Exception as e:
             log_debug_telemetry("redis_config_reset_error", {"error": str(e)})
 

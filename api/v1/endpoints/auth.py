@@ -1,3 +1,5 @@
+import hashlib
+import hmac
 import uuid
 from datetime import timedelta, datetime, timezone
 from typing import Optional
@@ -13,9 +15,15 @@ from core.security import (
 )
 from database.models import UserSettingRecord, OrderRecord, get_async_db
 from core.config import settings
+from core.secret_box import encrypt_secret
 from core.telemetry import log_debug_telemetry, logger as _log
 
 router = APIRouter()
+
+
+def _guest_key(guest_id: str) -> str:
+    from core.security import require_signing_secret
+    return hmac.new(require_signing_secret(), f"guest:{guest_id}".encode(), hashlib.sha256).hexdigest()
 
 class AuthResponse(BaseModel):
     access_token: str
@@ -25,6 +33,7 @@ class AuthResponse(BaseModel):
     role: str
     tier: str
     full_name: Optional[str] = "Agentic Shopper"
+    guest_key: Optional[str] = None
 
 class UserProfileResponse(BaseModel):
     user_id: str
@@ -35,7 +44,8 @@ class UserProfileResponse(BaseModel):
     full_name: Optional[str] = "Agentic Shopper"
 
 class GuestLoginRequest(BaseModel):
-    guest_id: Optional[str] = Field(default=None, description="Optional existing guest identifier to reuse across sessions")
+    guest_id: Optional[str] = Field(default=None, description="Previously issued guest identifier")
+    guest_key: Optional[str] = Field(default=None, description="Proof issued with guest_id; without it the id is not reused")
 
 @router.post("/guest", response_model=AuthResponse, summary="Bootstrap Guest Shopper Identity Token")
 async def guest_login(req: Optional[GuestLoginRequest] = None):
@@ -43,11 +53,13 @@ async def guest_login(req: Optional[GuestLoginRequest] = None):
     Creates a signed JWT for anonymous guest shoppers so all queries have a verified identity.
     Reuses provided guest_id if stable to keep the same identity across page reloads.
     """
+    # A guest id is reused only with the key the server issued for it. Accepting a bare id would let anyone
+    # who learns it (they appear in order records) take over that shopper's cart, credit and orders.
     requested_id = req.guest_id.strip() if (req and req.guest_id) else None
-    if requested_id and (requested_id.startswith("usr_guest_") or requested_id.startswith("guest_")):
-        guest_uuid = "".join(c for c in requested_id if c.isalnum() or c == "_")[:40]
+    if requested_id and req and req.guest_key and hmac.compare_digest(_guest_key(requested_id), req.guest_key):
+        guest_uuid = requested_id
     else:
-        guest_uuid = f"usr_guest_{uuid.uuid4().hex[:10]}"
+        guest_uuid = f"usr_guest_{uuid.uuid4().hex[:20]}"
 
     email = f"{guest_uuid}@guest.agentic-commerce.internal"
     role = "shopper"
@@ -73,7 +85,8 @@ async def guest_login(req: Optional[GuestLoginRequest] = None):
         user_id=guest_uuid,
         email=email,
         role=role,
-        tier=tier
+        tier=tier,
+        guest_key=_guest_key(guest_uuid),
     )
 
 @router.get("/me", response_model=UserProfileResponse, summary="Get Current Authenticated Identity")
@@ -233,7 +246,7 @@ async def update_user_profile(
             phone=payload.phone or caller.phone,
             shipping_address=payload.shipping_address or "Bangalore, Karnataka, India",
             loyalty_tier=tier,
-            openrouter_api_key=payload.openrouter_api_key.strip() if payload.openrouter_api_key else None,
+            openrouter_api_key=encrypt_secret(payload.openrouter_api_key.strip()) if payload.openrouter_api_key else None,
             single_limit_inr=payload.single_limit_inr or 250000.0,
             daily_cap_inr=payload.daily_cap_inr or 500000.0,
             store_credit_balance_inr=0.0,
@@ -261,7 +274,9 @@ async def update_user_profile(
                         status_code=status.HTTP_400_BAD_REQUEST,
                         detail="Invalid OpenRouter API Key: Upstream authentication check failed at https://openrouter.ai/api/v1/auth/key."
                     )
-            record.openrouter_api_key = val if val else None
+            record.openrouter_api_key = encrypt_secret(val) if val else None
+            from api.v1.endpoints.resolution import _USER_KEY_CACHE
+            _USER_KEY_CACHE.pop(user_id, None)
         if payload.single_limit_inr is not None:
             record.single_limit_inr = payload.single_limit_inr
         if payload.daily_cap_inr is not None:

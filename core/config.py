@@ -42,6 +42,8 @@ class Settings(BaseSettings):
     app_name: str = "Agentic Commerce Engine"
     app_version: str = "1.0.0"
     environment: str = Field(default="development", validation_alias="ENVIRONMENT")
+    # Compressed demo clock: a paid order walks PROCESSING -> SHIPPED -> OUT_FOR_DELIVERY -> DELIVERED over this span.
+    demo_delivery_minutes: float = Field(default=3.0, validation_alias="DEMO_DELIVERY_MINUTES")
     debug: bool = Field(default=False, validation_alias="DEBUG")
     
     # API Configurations

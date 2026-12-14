@@ -10,6 +10,7 @@ from services.transaction_gating import transaction_gating
 from retrieval.chroma_store import chroma_catalog_store
 from core.telemetry import log_debug_telemetry
 from core.config import settings
+from services.order_lifecycle import advance_order, simulation_allowed
 
 router = APIRouter()
 
@@ -70,7 +71,9 @@ async def list_user_orders(
             return []
 
         summaries: List[OrderSummary] = []
+        advanced = False
         for o, ptitle in rows:
+            advanced = advance_order(o) or advanced
             summaries.append(
                 OrderSummary(
                     order_id=o.order_id,
@@ -84,6 +87,8 @@ async def list_user_orders(
                     delivery_status=o.delivery_status or "DELIVERED"
                 )
             )
+        if advanced:
+            await db.commit()
         return summaries
     except Exception as e:
         log_debug_telemetry("list_orders_error", {"error": str(e)})
@@ -303,10 +308,10 @@ async def simulate_order_lifecycle(
     Computes delivered_at / order_date = NOW() - INTERVAL ':days days' to simulate
     Day 1 DOA, Day 5 Active Window, Day 15 Post-Return, Day 45 Expired Window.
     """
-    if settings.environment != "test":
+    if not simulation_allowed():
         raise HTTPException(
             status_code=status.HTTP_403_FORBIDDEN,
-            detail="Order lifecycle simulation routes are restricted strictly to test environments."
+            detail="Order lifecycle simulation is disabled in production."
         )
     stmt = select(OrderRecord).where(OrderRecord.order_id == order_id)
     if caller.role != "merchant_admin":
@@ -348,8 +353,7 @@ async def simulate_order_lifecycle(
         order.delivery_status = req.delivery_status
     if req.days_elapsed is not None:
         order.order_date = target_date
-        if hasattr(order, "delivered_at"):
-            setattr(order, "delivered_at", target_date)
+        order.delivered_at = target_date
 
     await db.commit()
     await db.refresh(order)

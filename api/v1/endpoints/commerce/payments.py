@@ -26,6 +26,12 @@ from .schemas import CreateOrderRequest, DirectCheckoutRequest, PaymentVerifyReq
 router = APIRouter()
 
 
+def select_product_id(product_id: str):
+    from database.models import ProductRecord
+    from sqlalchemy import select
+    return select(ProductRecord.id).where(ProductRecord.id == product_id)
+
+
 def _policy_signature(order_id: str, net_inr: float, credit_inr: float, gateway_order_id: Optional[str],
                       product_id: Optional[str], quantity: int, user_id: str) -> str:
     """HMAC over every field settlement later trusts, so verify-payment never has to believe the client."""
@@ -35,6 +41,49 @@ def _policy_signature(order_id: str, net_inr: float, credit_inr: float, gateway_
         str(int(quantity)), user_id, "APPROVED",
     ]).encode("utf-8")
     return hmac.new(require_signing_secret(), msg, hashlib.sha256).hexdigest()
+
+
+async def _live_stock(product_id: str) -> Optional[int]:
+    """Stock from the products table, the source of truth that settlement decrements; None if the SKU has no row."""
+    from database.models import AsyncSessionLocal, ProductRecord
+    from sqlalchemy import select
+    if AsyncSessionLocal is None:
+        return None
+    try:
+        async with AsyncSessionLocal() as db:
+            row = (await db.execute(select(ProductRecord.stock_quantity, ProductRecord.in_stock).where(ProductRecord.id == product_id))).first()
+    except Exception:
+        return None
+    if row is None:
+        return None
+    return int(row[0] or 0) if row[1] is not False else 0
+
+
+async def _lease_unit_price(aredis, lease_id: Optional[str], user_id: str, product_id: str, quantity: int) -> Optional[float]:
+    """Unit price of a live, accepted negotiation lease issued to this user for this product and quantity.
+
+    A lease is priced for the quantity that was negotiated; reusing it for a different quantity would let a
+    one-unit bargain discount a bulk order."""
+    import time
+    if not (aredis and lease_id):
+        return None
+    try:
+        raw = await aredis.get(f"neg_lease:{lease_id}")
+        if not raw:
+            return None
+        lease = json.loads(raw)
+    except Exception:
+        return None
+    if (
+        lease.get("lease_id") == lease_id
+        and lease.get("user_id") == user_id
+        and lease.get("product_id") == product_id
+        and lease.get("accepted") is True
+        and float(lease.get("expires_at", 0)) > time.time()
+        and int(lease.get("quantity", 1)) == int(quantity)
+    ):
+        return float(lease["agreed_price_inr"])
+    return None
 
 
 @router.post("/checkout", summary="Execute Bounded Checkout with Enterprise Gating & Idempotency")
@@ -138,7 +187,7 @@ async def trigger_checkout(
                             discount_source=disc_src,
                             quantity=qty,
                             order_date=datetime.datetime.now(datetime.timezone.utc),
-                            delivery_status="DELIVERED"
+                            delivery_status="PROCESSING"
                         )
                         db.add(new_order)
                         await db.commit()
@@ -220,21 +269,11 @@ async def create_order(
         if idem_res.get("status") == "mismatch":
             raise HTTPException(status_code=422, detail="Idempotency key reused with mismatched payload")
 
-    # Resolve token validity from Redis if step_up_token supplied
-    is_step_up_token_valid = False
     from core.redis_client import get_async_redis_client
     aredis = await get_async_redis_client()
-    if req.step_up_token and aredis:
-        try:
-            tok_check = await aredis.get(f"stepup:token:{str(req.step_up_token).strip()}")
-            if tok_check:
-                is_step_up_token_valid = True
-        except Exception:
-            pass
-    if not is_step_up_token_valid and req.step_up_token and str(req.step_up_token).strip().startswith("step_tok_"):
-        is_step_up_token_valid = True
 
-    resolved_step_up_verified = bool(req.step_up_verified or is_step_up_token_valid)
+    # Step-up evidence is the server-issued token alone; evaluate_checkout_intent validates it against the user.
+    resolved_step_up_verified = False
 
     # 1. Authoritative price resolution (Support multi-item cart or single product)
     authoritative_unit_price = None
@@ -264,9 +303,16 @@ async def create_order(
                                 itm_price = float(db_prod_item.price_inr)
             if itm_price is None or itm_price <= 0:
                 raise HTTPException(status_code=404, detail=f"Product {itm_id} not found in catalog")
+            leased = await _lease_unit_price(aredis, line_item.get("negotiation_lease_id"), user_id, str(itm_id), itm_qty)
+            if leased is not None:
+                itm_price = min(itm_price, leased)
             if itm_qty < 1 or itm_qty > 100:
                 raise HTTPException(status_code=400, detail=f"Invalid quantity for product {itm_id}")
-            if p_cat is not None:
+            live = await _live_stock(str(itm_id))
+            if live is not None:
+                if live < itm_qty:
+                    raise HTTPException(status_code=400, detail=f"Product {itm_id} is out of stock")
+            elif p_cat is not None:
                 stock = p_cat.get("stock_quantity")
                 if p_cat.get("in_stock") is False or (stock is not None and int(stock) < itm_qty):
                     raise HTTPException(status_code=400, detail=f"Product {itm_id} is out of stock")
@@ -276,19 +322,7 @@ async def create_order(
         if not target_product_id:
             raise HTTPException(status_code=400, detail="Missing required product_id or items payload")
 
-        if aredis and req.negotiation_lease_id:
-            try:
-                raw_lease = await aredis.get(f"neg_lease:{user_id}:{target_product_id}")
-                if raw_lease:
-                    parsed_lease = json.loads(raw_lease)
-                    if (
-                        parsed_lease.get("lease_id") == req.negotiation_lease_id
-                        and parsed_lease.get("user_id") == user_id
-                        and parsed_lease.get("expires_at", 0) > time.time()
-                    ):
-                        authoritative_unit_price = float(parsed_lease["agreed_price_inr"])
-            except Exception:
-                pass
+        authoritative_unit_price = await _lease_unit_price(aredis, req.negotiation_lease_id, user_id, target_product_id, quantity)
 
         if authoritative_unit_price is None:
             prod = chroma_catalog_store.get_product_by_id(target_product_id)
@@ -309,6 +343,10 @@ async def create_order(
 
             if authoritative_unit_price is None or authoritative_unit_price <= 0:
                 raise HTTPException(status_code=404, detail=f"Product {target_product_id} not found in catalog")
+
+        live = await _live_stock(target_product_id)
+        if live is not None and live < quantity:
+            raise HTTPException(status_code=400, detail=f"Product {target_product_id} has only {live} unit(s) in stock")
 
         amount = round(authoritative_unit_price * quantity, 2)
 
@@ -334,8 +372,8 @@ async def create_order(
         user_intent=req.user_intent or "Autonomous Instant Purchase",
         user_id=user_id,
         step_up_verified=resolved_step_up_verified,
-        hitl_confirmed=bool(req.hitl_confirmed or is_step_up_token_valid),
-        step_up_pin=req.step_up_pin,
+        hitl_confirmed=False,
+        step_up_pin=None,
         step_up_token=req.step_up_token
     )
 
@@ -499,6 +537,43 @@ async def verify_payment(
 
     saga.add_step("inventory_lock_settle", act_lock, comp_lock)
 
+    # Step 1b: Decrement stock before any money is captured; an oversold order fails here, not after payment.
+    stock_taken = False
+
+    async def act_stock(**kwargs):
+        nonlocal stock_taken
+        from database.models import AsyncSessionLocal, ProductRecord
+        from sqlalchemy import update
+        if AsyncSessionLocal is None or not req.product_id:
+            return {"stock_decremented": False}
+        async with AsyncSessionLocal() as db:
+            res = await db.execute(
+                update(ProductRecord)
+                .where(ProductRecord.id == req.product_id, ProductRecord.stock_quantity >= qty)
+                .values(stock_quantity=ProductRecord.stock_quantity - qty)
+            )
+            if res.rowcount == 0:
+                exists = (await db.execute(select_product_id(req.product_id))).first()
+                if exists:
+                    raise HTTPException(status_code=409, detail=f"Product {req.product_id} sold out before settlement.")
+                return {"stock_decremented": False}
+            await db.execute(update(ProductRecord).where(ProductRecord.id == req.product_id, ProductRecord.stock_quantity <= 0).values(in_stock=False))
+            await db.commit()
+        stock_taken = True
+        return {"stock_decremented": True}
+
+    async def comp_stock(**kwargs):
+        from database.models import AsyncSessionLocal, ProductRecord
+        from sqlalchemy import update
+        if AsyncSessionLocal is None or not req.product_id or not stock_taken:
+            return
+        async with AsyncSessionLocal() as db:
+            await db.execute(update(ProductRecord).where(ProductRecord.id == req.product_id)
+                             .values(stock_quantity=ProductRecord.stock_quantity + qty, in_stock=True))
+            await db.commit()
+
+    saga.add_step("stock_reservation", act_stock, comp_stock)
+
     # Step 2: Settle Audit Trail
     def act_audit(**kwargs):
         transaction_gating.record_completed_transaction(
@@ -641,7 +716,7 @@ async def verify_payment(
                         discount_source=disc_src,
                         quantity=qty,
                         order_date=datetime.datetime.now(datetime.timezone.utc),
-                        delivery_status="DELIVERED"
+                        delivery_status="PROCESSING"
                     )
                     db.add(new_order)
                     await db.commit()

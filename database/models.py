@@ -57,6 +57,7 @@ class OrderRecord(Base):
     delivery_status = Column(String, default="DELIVERED")
     resolution_status = Column(String, default="DELIVERED")
     razorpay_payment_id = Column(String, nullable=True)
+    delivered_at = Column(DateTime(timezone=True), nullable=True)
 
 class OrderTrancheRecord(Base):
     __tablename__ = 'order_tranches'

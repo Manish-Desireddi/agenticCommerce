@@ -146,6 +146,23 @@ class TransactionGatingPolicy:
             except Exception:
                 pass
 
+    @staticmethod
+    def _step_up_token_valid(step_up_token: Optional[str], user_id: str) -> bool:
+        clean = str(step_up_token or "").strip()
+        if not clean:
+            return False
+        try:
+            redis_s = get_sync_redis_client()
+            if not redis_s:
+                return False
+            raw = redis_s.get(f"stepup:token:{clean}")
+            if not raw:
+                return False
+            issued_to = json.loads(raw).get("user_id")
+            return bool(issued_to) and issued_to == user_id
+        except Exception:
+            return False
+
     def evaluate_checkout_intent(
         self,
         amount_inr: float,
@@ -219,25 +236,10 @@ class TransactionGatingPolicy:
             
             is_approved = passes_single_limit and passes_daily_cap and passes_positive_value
             
-            token_valid = False
-            if step_up_token and str(step_up_token).strip():
-                clean_tok = str(step_up_token).strip()
-                redis_s = get_sync_redis_client()
-                if redis_s:
-                    try:
-                        token_valid = bool(redis_s.get(f"stepup:token:{clean_tok}"))
-                    except Exception:
-                        token_valid = False
-                if not token_valid and clean_tok.startswith("step_tok_"):
-                    token_valid = True
-
-            pin_valid = bool(
-                step_up_pin and (
-                    str(step_up_pin).strip() in ("123456", "000000")
-                    or (len(str(step_up_pin).strip()) == 6 and str(step_up_pin).strip().isdigit())
-                )
-            )
-            is_step_up_cleared = bool(step_up_verified or hitl_confirmed or pin_valid or token_valid)
+            # Step-up clears only with a token the server issued to this user after an OTP check. Client
+            # flags, PINs and token-shaped strings carry no proof, so they are ignored.
+            token_valid = self._step_up_token_valid(step_up_token, user_id)
+            is_step_up_cleared = token_valid
 
             if not passes_positive_value:
                 reason = f"Rejected: Non-positive transaction amount ₹{amount_inr:,.2f}."

@@ -162,6 +162,7 @@ def setup_test_db():
                 "ALTER TABLE audit_trail ADD COLUMN prompt_version_tag VARCHAR(64);",
                 "ALTER TABLE dpo_preference_pairs ADD COLUMN prompt_version_tag VARCHAR(64);",
                 "ALTER TABLE order_tranches ADD COLUMN due_date TIMESTAMP;",
+                "ALTER TABLE orders ADD COLUMN delivered_at TIMESTAMP;",
                 "ALTER TABLE episodic_memories ADD COLUMN prompt_version_tag VARCHAR(64);",
             ]:
                 try:

@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
 from core.telemetry import log_debug_telemetry
 from core.config import settings
+from services.order_lifecycle import IN_FLIGHT, advance_order, simulation_allowed
 from core.security import AuthenticatedIdentity, get_verified_caller, validate_api_key
 from api.rate_limiter import check_rate_limit
 from services.retention_service import retention_service
@@ -27,22 +28,22 @@ _USER_KEY_CACHE: Dict[str, Optional[str]] = {}
 
 
 async def aget_user_openrouter_api_key(caller: AuthenticatedIdentity, header_key: Optional[str] = None) -> Optional[str]:
-    if isinstance(header_key, str) and header_key.strip():
-        return header_key.strip()
+    """The caller's own stored key (decrypted). A key sent in a request header is ignored: browsers should not
+    carry secrets on every call, and the key is already stored server-side per user."""
     uid = caller.user_id or caller.sub or "default_user"
     if uid in _USER_KEY_CACHE:
         return _USER_KEY_CACHE[uid]
     try:
         from database.models import AsyncSessionLocal
         from sqlalchemy import select
+        from core.secret_box import decrypt_secret
         async with AsyncSessionLocal() as db:
             result = await db.execute(select(UserSettingRecord).where(UserSettingRecord.user_id == uid))
             setting = result.scalars().first()
-            if setting and setting.settings and isinstance(setting.settings, dict):
-                k = setting.settings.get("openrouter_api_key")
-                if k and isinstance(k, str) and k.strip():
-                    _USER_KEY_CACHE[uid] = k.strip()
-                    return k.strip()
+            key = decrypt_secret(setting.openrouter_api_key) if setting else None
+            if key and key.strip():
+                _USER_KEY_CACHE[uid] = key.strip()
+                return key.strip()
     except Exception:
         pass
     _USER_KEY_CACHE[uid] = None
@@ -77,10 +78,10 @@ async def aresolve_order_context(
     is_simulated = bool(req.simulation_override)
 
     if req.simulation_override:
-        if settings.environment != "test":
+        if not simulation_allowed():
             raise HTTPException(
                 status_code=status.HTTP_403_FORBIDDEN,
-                detail="simulation_override is prohibited in non-test environments. Authentic order context is required."
+                detail="simulation_override is disabled in production. Authentic order context is required."
             )
         # Mutate or update PostgreSQL delivery state in background task to avoid blocking the HTTP response
         async def _async_mutate_order(oid: str, d: int, deliv_status: Optional[str]):
@@ -93,6 +94,7 @@ async def aresolve_order_context(
                     db_order = result.scalars().first()
                     if db_order:
                         db_order.order_date = datetime.now(timezone.utc) - timedelta(days=d)
+                        db_order.delivered_at = db_order.order_date
                         if deliv_status:
                             db_order.delivery_status = deliv_status
                         await db.commit()
@@ -112,19 +114,11 @@ async def aresolve_order_context(
             if db_order:
                 # Ownership verification if order has user_id and caller is not admin
                 caller_uid = caller.user_id or caller.sub or ""
-                is_caller_guest = caller_uid.startswith(("usr_guest_", "guest_"))
                 owns = (
                     caller.role == "merchant_admin" or
                     (db_order.user_id and db_order.user_id in (caller.user_id, caller.sub)) or
                     (caller.email and db_order.customer_email == caller.email)
                 )
-                if not owns:
-                    is_order_guest = not db_order.user_id or db_order.user_id.startswith(("usr_guest_", "guest_"))
-                    if is_order_guest and is_caller_guest:
-                        db_order.user_id = caller_uid
-                        await db.commit()
-                        owns = True
-
                 if not owns:
                     raise HTTPException(
                         status_code=status.HTTP_403_FORBIDDEN,
@@ -133,8 +127,13 @@ async def aresolve_order_context(
 
                 if db_order.customer_email:
                     email = db_order.customer_email
+                if advance_order(db_order):
+                    await db.commit()
                 if db_order.order_date:
-                    od = db_order.order_date
+                    # Return and claim windows run from delivery, not from payment; in flight means day 0.
+                    od = db_order.delivered_at or (None if (db_order.delivery_status or "") in IN_FLIGHT else db_order.order_date)
+                    if od is None:
+                        return 0, email, False
                     if od.tzinfo is None:
                         od = od.replace(tzinfo=timezone.utc)
                     now = datetime.now(timezone.utc)
@@ -159,6 +158,13 @@ async def aresolve_order_context(
         except Exception:
             pass
 
+    # No order record anywhere: a claim cannot be judged against a delivery age the shopper typed in.
+    # The test environment keeps the caller-supplied age because its fixtures claim against bare order ids.
+    if not is_simulated and settings.environment != "test":
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail=f"Order {req.order_id} was not found, so no claim can be evaluated against it."
+        )
     return days, email, is_simulated
 
 

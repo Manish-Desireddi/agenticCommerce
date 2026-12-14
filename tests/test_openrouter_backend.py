@@ -116,12 +116,14 @@ class TestOpenRouterKeyPersistence:
         # Verify per-user isolation: global settings must NOT be mutated
         assert settings.openrouter_api_key == prev_global_key
 
-        # Verify per-user database persistence in UserSettingsRecord
+        # The key is persisted per user, encrypted at rest: the plaintext never appears in the column.
+        from core.secret_box import decrypt_secret
         from database.models import SessionLocal, UserSettingsRecord
         with SessionLocal() as db:
-            usr = db.query(UserSettingsRecord).filter(UserSettingsRecord.openrouter_api_key == test_key).first()
-            assert usr is not None
-            assert usr.openrouter_api_key == test_key
+            assert db.query(UserSettingsRecord).filter(UserSettingsRecord.openrouter_api_key == test_key).first() is None
+            sealed = [r.openrouter_api_key for r in db.query(UserSettingsRecord).all()
+                      if r.openrouter_api_key and r.openrouter_api_key.startswith("enc:v1:")]
+            assert test_key in [decrypt_secret(v) for v in sealed]
 
     def test_post_empty_openrouter_key_returns_400(self, admin_headers):
         """Posting an empty or whitespace key returns 400 Bad Request."""

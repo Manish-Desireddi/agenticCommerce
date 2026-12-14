@@ -5,7 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 
 from core.llm_provider import llm_provider, LLMProviderConfig
-from core.security import AuthenticatedIdentity, get_verified_caller, get_verified_caller_or_shopper
+from core.security import AuthenticatedIdentity, get_verified_caller, get_verified_caller_or_shopper, require_merchant_admin
 
 logger = logging.getLogger(__name__)
 
@@ -59,9 +59,10 @@ async def list_models() -> Dict[str, Any]:
 @router.patch('/active')
 async def switch_active_model(
     request: ModelSwitchRequest,
-    caller: AuthenticatedIdentity = Depends(get_verified_caller_or_shopper)
+    caller: AuthenticatedIdentity = Depends(require_merchant_admin)
 ) -> ModelSwitchResponse:
-    """Switch the active LLM model for inference."""
+    """Switch the shared active LLM. Merchant admins only: the model is global, so a guest switching it would
+    change every other visitor's agents."""
     try:
         global _models_catalog_cache_time
         new_model = llm_provider.set_active_model(request.model_id)

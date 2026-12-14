@@ -2,7 +2,7 @@ import type { Metadata } from 'next';
 import ProductsClient from './ProductsClient';
 
 export const metadata: Metadata = {
-  title: 'Vector Product Catalog | Agentic Commerce',
+  title: 'Product Catalog',
   description: 'Browse catalog items with live stock and fraud checks at checkout.',
   openGraph: {
     title: 'Vector Product Catalog | Agentic Commerce',

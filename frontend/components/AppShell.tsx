@@ -1,7 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
-import { usePathname } from 'next/navigation';
+import { usePathname, useRouter } from 'next/navigation';
 import { AuthProvider } from '@/context/AuthContext';
 import { ConfigProvider, useConfig } from '@/context/ConfigContext';
 import { CartProvider, useCart } from '@/context/CartContext';
@@ -11,7 +11,6 @@ import { SuccessModal } from '@/components/states/SuccessState';
 import { CartDrawer } from '@/components/CartDrawer';
 import { CookieConsentBanner } from '@/components/CookieConsentBanner';
 import {
-  OfficialCheckoutScript,
   createCartOrderPayload,
   type OrderDetails,
 } from '@/components/OfficialCheckout';
@@ -24,6 +23,7 @@ import { toast, Toaster } from 'sonner';
 import { initTelemetry } from '@/utils/analytics';
 
 const AppShellGlobalModals: React.FC = () => {
+  const router = useRouter();
   const {
     triggerSuccessModal
   } = useConfig();
@@ -43,11 +43,12 @@ const AppShellGlobalModals: React.FC = () => {
     initTelemetry();
   }, []);
 
-  const handleCartCheckout = (applyWallet?: boolean) => {
+  // The cart drawer hands off to the review page, where the shopper confirms pincode, GST and wallet credit
+  // before any settlement starts; it must never launch settlement directly.
+  const handleCartCheckout = () => {
     if (cartItems.length === 0) return;
-    const orderDetails = createCartOrderPayload(cartItems, Boolean(applyWallet));
     setIsCartOpen(false);
-    setSettlementOrder(orderDetails);
+    router.push('/checkout');
   };
 
   return (
@@ -67,7 +68,6 @@ const AppShellGlobalModals: React.FC = () => {
           },
         }}
       />
-      <OfficialCheckoutScript />
       <NetworkStateBanner />
       <SecurityModal />
       <SuccessModal />
@@ -114,6 +114,22 @@ const AppShellLayout: React.FC<{ children: React.ReactNode }> = ({ children }) =
 
   return (
     <>
+      <a
+        href="#main-content"
+        onClick={(e) => {
+          e.preventDefault();
+          const main = document.querySelector('main');
+          if (main) {
+            main.id = 'main-content';
+            main.setAttribute('tabindex', '-1');
+            (main as HTMLElement).focus();
+            main.scrollIntoView();
+          }
+        }}
+        className="sr-only focus:not-sr-only focus:fixed focus:top-2 focus:left-2 focus:z-[300] focus:rounded-md focus:bg-[#0052FF] focus:px-4 focus:py-2 focus:text-sm focus:font-semibold focus:text-white"
+      >
+        Skip to main content
+      </a>
       {!isOnboarding && <NavigationHeader />}
       <AppShellGlobalModals />
       {children}

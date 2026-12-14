@@ -1,3 +1,4 @@
+import { ProductVisual } from '@/components/ProductVisual';
 import React from 'react';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -54,13 +55,13 @@ export async function generateMetadata({ params }: PageProps) {
 
   if (!data?.product) {
     return {
-      title: 'Product Not Found | Agentic Commerce',
+      title: 'Product Not Found',
       description: 'The requested product could not be located in the catalog.'
     };
   }
 
   return {
-    title: `${data.product.title} | Agentic Commerce`,
+    title: data.product.title,
     description: data.product.description || 'Enterprise agentic commerce product details.'
   };
 }
@@ -128,6 +129,13 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                 </div>
                 <span className="text-xs font-mono text-blade-text-muted">Product ID: {(product.sku || product.id).slice(-8).toUpperCase()}</span>
               </div>
+
+              <ProductVisual
+                title={product.title}
+                category={product.category}
+                imageUrl={(product as { image_url?: string }).image_url}
+                className="w-full h-40 rounded-lg"
+              />
 
               <div>
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-blade-text-primary tracking-tight mb-3">
@@ -235,7 +243,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
               <div className="pt-4 border-t border-[#27272A] text-[11px] font-mono text-blade-text-muted space-y-1.5">
                 <div className="flex items-center gap-1.5 text-[#71717A]">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#FAFAFA]" />
-                  <span>Razorpay 256-bit encrypted checkout</span>
+                  <span>Pay with Razorpay (test mode, no real money)</span>
                 </div>
                 <div className="flex items-center gap-1.5 text-[#71717A]">
                   <CheckCircle2 className="w-3.5 h-3.5 text-[#FAFAFA]" />

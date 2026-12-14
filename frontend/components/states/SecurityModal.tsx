@@ -1,5 +1,6 @@
 'use client';
 
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldX, Lock, KeyRound, ArrowRight, X, AlertTriangle } from 'lucide-react';
@@ -17,6 +18,7 @@ export const SecurityModal: React.FC = () => {
   }, []);
 
   useBodyScrollLock(securityModal.isOpen);
+  const dialogRef = useDialogA11y<HTMLDivElement>(securityModal.isOpen, closeSecurityModal);
 
   if (!securityModal.isOpen || !mounted || typeof document === 'undefined') return null;
 
@@ -55,10 +57,12 @@ export const SecurityModal: React.FC = () => {
 
   return createPortal(
     <div
-      className="fixed inset-0 z-[200] flex items-center justify-center p-4 overflow-y-auto bg-black animate-in fade-in duration-200"
+      className="fixed inset-0 z-[200] flex items-center justify-center p-4 overflow-y-auto bg-black/70 backdrop-blur-[2px] animate-in fade-in duration-200"
       onClick={closeSecurityModal}
       role="dialog"
       aria-modal="true"
+      aria-label={securityModal.title || 'Security notice'}
+      ref={dialogRef}
     >
       <div
         className="w-full max-w-md max-h-[85dvh] sm:max-h-[88dvh] rounded-xl bg-[#141414] border border-[#27272A] p-6 flex flex-col gap-5 relative font-sans overflow-hidden"

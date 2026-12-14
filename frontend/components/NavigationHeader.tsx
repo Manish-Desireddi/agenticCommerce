@@ -168,6 +168,21 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
   const { user, logout } = useAuth();
   const [isMobileMenuOpen, setIsMobileMenuOpen] = useState(false);
   const [isTelemetryOpen, setIsTelemetryOpen] = useState(false);
+  // Sign-out ends the session and clears the cart, so it takes a second click within a few seconds.
+  const [confirmingSignOut, setConfirmingSignOut] = useState(false);
+  useEffect(() => {
+    if (!confirmingSignOut) return;
+    const timer = setTimeout(() => setConfirmingSignOut(false), 4000);
+    return () => clearTimeout(timer);
+  }, [confirmingSignOut]);
+  const handleSignOutClick = () => {
+    if (!confirmingSignOut) {
+      setConfirmingSignOut(true);
+      return;
+    }
+    setConfirmingSignOut(false);
+    logout();
+  };
   const [storeCreditBalance, setStoreCreditBalance] = useState<number>(0);
   const [isDebugMode, setIsDebugMode] = useState<boolean>(false);
   const [isCategoryMenuOpen, setIsCategoryMenuOpen] = useState<boolean>(false);
@@ -275,7 +290,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                 <AgenticCommerceLogo className="h-7 sm:h-9 md:h-10 w-auto" />
               </div>
               <div className="flex flex-col shrink-0 min-w-0">
-                <span className="font-bold tracking-wider text-white text-[11px] sm:text-xs md:text-sm uppercase shrink-0 whitespace-nowrap leading-tight py-0.5">
+                <span className="font-bold tracking-wider text-white text-[11px] sm:text-xs md:hidden xl:inline xl:text-sm uppercase shrink-0 whitespace-nowrap leading-tight py-0.5">
                   AGENTIC COMMERCE
                 </span>
               </div>
@@ -302,7 +317,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                     >
                       <Link
                         href={item.href}
-                        className={`relative px-2.5 py-1.5 xl:px-3 text-xs rounded-md flex items-center gap-1.5 transition-colors duration-150 ${
+                        className={`relative px-2.5 py-2 min-h-9 xl:px-3 text-xs rounded-md flex items-center gap-1.5 transition-colors duration-150 ${
                           isActive
                             ? 'text-[#0052FF] font-semibold'
                             : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -357,7 +372,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                   <Link
                     key={item.href}
                     href={item.href}
-                    className={`relative px-2.5 py-1.5 xl:px-3 text-xs rounded-md flex items-center gap-1.5 transition-colors duration-150 ${
+                    className={`relative px-2.5 py-2 min-h-9 xl:px-3 text-xs rounded-md flex items-center gap-1.5 transition-colors duration-150 ${
                       isActive
                         ? 'text-[#0052FF] font-semibold'
                         : 'text-[#A1A1AA] hover:text-[#FAFAFA]'
@@ -415,15 +430,15 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                   title={`Logged in as ${user.full_name || user.email} (${user.role}) - View Profile`}
                 >
                   <UserCheck className="w-3.5 h-3.5 text-[#059669] shrink-0" />
-                  <span className="truncate max-w-[75px] sm:max-w-[115px] font-sans font-medium text-[#FAFAFA]">
+                  <span className="truncate max-w-[75px] sm:max-w-[115px] md:hidden xl:inline font-sans font-medium text-[#FAFAFA]">
                     {user.full_name || 'Agentic Shopper'}
                   </span>
                 </Link>
                 <button
-                  onClick={() => logout()}
-                  aria-label="Sign Out"
-                  title="Sign Out"
-                  className="h-9 w-9 inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#DC2626] text-[#71717A] hover:text-[#FFFFFF] border border-[#27272A] hover:border-[#DC2626] transition-colors cursor-pointer shrink-0"
+                  onClick={handleSignOutClick}
+                  aria-label={confirmingSignOut ? "Confirm sign out" : "Sign Out"}
+                  title={confirmingSignOut ? "Click again to sign out" : "Sign Out"}
+                  className={`h-9 w-9 inline-flex items-center justify-center rounded-md hover:bg-[#DC2626] hover:text-[#FFFFFF] border hover:border-[#DC2626] transition-colors cursor-pointer shrink-0 ${confirmingSignOut ? 'bg-[#DC2626] text-white border-[#DC2626]' : 'bg-[#1E1E1E] text-[#71717A] border-[#27272A]'}`}
                 >
                   <LogOut className="w-3.5 h-3.5" />
                 </button>
@@ -454,9 +469,9 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
             {user ? (
               <button
                 type="button"
-                onClick={() => logout()}
-                aria-label="Sign Out"
-                title="Sign Out"
+                onClick={handleSignOutClick}
+                aria-label={confirmingSignOut ? "Confirm sign out" : "Sign Out"}
+                title={confirmingSignOut ? "Tap again to sign out" : "Sign Out"}
                 className="h-9 w-9 md:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#DC2626] text-[#71717A] hover:text-[#FFFFFF] border border-[#27272A] hover:border-[#DC2626] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
               >
                 <LogOut className="w-3.5 h-3.5" />
@@ -493,7 +508,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
               className="h-9 blade-btn-primary flex items-center gap-1.5 text-xs px-3 rounded-md cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline">Cart</span>
+              <span className="hidden sm:inline md:hidden xl:inline">Cart</span>
               {totalCartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#0035A8] text-white text-[10px] font-mono font-bold tabular-nums">
                   {totalCartCount}

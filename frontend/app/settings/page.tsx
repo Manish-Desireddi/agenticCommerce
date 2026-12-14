@@ -20,6 +20,7 @@ import {
   Database,
   ArrowRight
 } from 'lucide-react';
+import { useAuth } from '@/context/AuthContext';
 import { useConfig } from '@/context/ConfigContext';
 import { toast } from 'sonner';
 import { authFetch } from '@/utils/apiConfig';
@@ -38,6 +39,8 @@ const VERIFIED_FALLBACK_FREE_MODELS = [
 ];
 
 export default function SettingsPage() {
+  const { isMerchant } = useAuth();
+  const [modelsReady, setModelsReady] = useState(false);
   const {
     config,
     updateConfig,
@@ -49,6 +52,7 @@ export default function SettingsPage() {
     catalogTotalCount
   } = useConfig();
 
+  // Shared runtime settings (model, token budget) are operator-only; shoppers get a read-only view.
   const [liveFreeModels, setLiveFreeModels] = useState<any[]>([]);
   const [optimisticModelId, setOptimisticModelId] = useState<string | null>(null);
   const [localMaxTokens, setLocalMaxTokens] = useState<number>(config?.max_tokens ?? 1600);
@@ -90,6 +94,9 @@ export default function SettingsPage() {
         }
       } catch (err) {
         console.warn('Failed to fetch live OpenRouter free models:', err);
+      } finally {
+        // Render the list once, after the live catalogue has merged, instead of swapping it under the shopper.
+        if (isMounted) setModelsReady(true);
       }
     };
     fetchFreeModels();
@@ -117,6 +124,7 @@ export default function SettingsPage() {
   const activeModelId = optimisticModelId || config?.active_model_id || 'meta-llama/llama-3.1-70b-instruct';
 
   const handleSelectModel = async (modelId: string) => {
+    if (!isMerchant) return;
     setOptimisticModelId(modelId);
     try {
       const success = await switchModel(modelId);
@@ -135,7 +143,7 @@ export default function SettingsPage() {
     try {
       const result = await saveOpenRouterKey(apiKeyInput.trim());
       if (result.success) {
-        toast.success(result.message || 'OpenRouter API key securely persisted to .env');
+        toast.success(result.message || 'OpenRouter API key saved to .env');
         setApiKeyInput('');
       } else {
         toast.error(result.message || 'Failed to persist OpenRouter API key.');
@@ -157,7 +165,7 @@ export default function SettingsPage() {
     setResetConfirm(false);
   };
 
-  const formattedCatalogCount = catalogTotalCount ? catalogTotalCount.toLocaleString('en-IN') : '10,032';
+  const formattedCatalogCount = catalogTotalCount ? catalogTotalCount.toLocaleString('en-IN') : '…';
 
   return (
     <div className="min-h-dvh bg-blade-base text-blade-high-contrast flex flex-col font-sans">
@@ -196,7 +204,7 @@ export default function SettingsPage() {
                     Model selector
                   </h2>
                   <p className="text-xs text-[#A1A1AA] mt-1">
-                    Select the active frontier or open-weights model powering ReAct orchestration, price bargaining, and return adjudications.
+                    Select the model the agents use for search, price negotiation and return decisions.
                   </p>
                 </div>
                 {isModelSwitching && (
@@ -206,9 +214,16 @@ export default function SettingsPage() {
                 )}
               </div>
 
+              {!isMerchant && (
+                <p className="text-xs text-[#A1A1AA] bg-[#1E1E1E] border border-[#27272A] rounded-lg px-3 py-2">
+                  The model is shared by every visitor, so only the operator can change it. The highlighted card is the one in use.
+                </p>
+              )}
+
               {/* Model Radio Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-                {mergedModels.map((model: any) => {
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-busy={!modelsReady}>
+                {!modelsReady && [0, 1, 2, 3].map((i) => <div key={i} className="h-28 rounded-xl border border-[#27272A] bg-[#1E1E1E] animate-pulse" />)}
+                {modelsReady && mergedModels.map((model: any) => {
                   const isSelected = activeModelId === model.provider_id;
                   const isFree = model.is_free || model.provider_id.includes(':free') || model.provider_id.startsWith('openrouter/free');
                   const contextK = model.context_window ? Math.round(model.context_window / 1024) : 128;
@@ -221,13 +236,14 @@ export default function SettingsPage() {
                     <button
                       key={model.provider_id}
                       type="button"
-                      disabled={isModelSwitching}
+                      disabled={isModelSwitching || !isMerchant}
+                      aria-pressed={isSelected}
                       onClick={() => handleSelectModel(model.provider_id)}
                       className={`relative text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 group ${
                         isSelected
                           ? 'bg-[#1E1E1E] border-[#0052FF]  ring-1 ring-[#0052FF]'
                           : 'bg-[#1E1E1E] border-[#27272A] hover:border-[#3F3F46] hover:bg-[#262626]'
-                      } ${isModelSwitching ? 'opacity-60 cursor-not-allowed' : ''}`}
+                      } ${isModelSwitching || !isMerchant ? 'opacity-80 cursor-not-allowed' : ''}`}
                     >
                       <div className="flex items-start justify-between gap-3 w-full">
                         <div className="space-y-1 min-w-0 flex-1">
@@ -312,6 +328,8 @@ export default function SettingsPage() {
                   max="4096"
                   step="64"
                   value={localMaxTokens}
+                  disabled={!isMerchant}
+                  title={isMerchant ? undefined : 'Only the operator can change the shared token budget'}
                   onChange={(e) => setLocalMaxTokens(Number(e.target.value))}
                   onMouseUp={() => updateConfig({ max_tokens: localMaxTokens })}
                   onTouchEnd={() => updateConfig({ max_tokens: localMaxTokens })}
@@ -347,12 +365,16 @@ export default function SettingsPage() {
                 )}
               </div>
 
-              {config?.masked_key && (
+              {config?.masked_key ? (
                 <div className="flex items-center justify-between px-3 py-2 rounded-lg bg-[#1E1E1E] border border-[#27272A] font-mono text-xs">
                   <span className="text-[#A1A1AA]">Current Key:</span>
                   <span className="font-bold text-[#FAFAFA]">{config.masked_key}</span>
                 </div>
-              )}
+              ) : config?.has_openrouter_key ? (
+                <p className="px-3 py-2 rounded-lg bg-[#1E1E1E] border border-[#27272A] text-xs text-[#A1A1AA]">
+                  This demo runs on a shared key. Add your own below to use your OpenRouter credits instead.
+                </p>
+              ) : null}
 
               <form onSubmit={handleSaveKey} className="space-y-3">
                 <div className="space-y-1.5">
@@ -399,7 +421,7 @@ export default function SettingsPage() {
 
               <div className="flex items-center gap-2 text-[11px] text-[#A1A1AA] font-mono pt-1">
                 <Lock className="w-3.5 h-3.5 text-emerald-400 shrink-0" />
-                <span>Encrypted at rest with AES-256 GCM credentials isolation.</span>
+                <span>Stored encrypted (AES-256-GCM) on the server and never kept in your browser.</span>
               </div>
             </section>
 
@@ -431,7 +453,7 @@ export default function SettingsPage() {
               </div>
 
               <p className="text-xs text-[#A1A1AA] leading-relaxed">
-                Transactions exceeding these boundaries require authenticated manual signature approval via the Razorpay gateway.
+                Orders above the single-order limit need a one-time code (OTP) step-up before the order is created.
               </p>
 
               <Link

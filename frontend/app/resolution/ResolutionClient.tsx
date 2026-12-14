@@ -1,6 +1,7 @@
 'use client';
 
 import React, { useState, useEffect } from 'react';
+import { ShimmerSkeleton } from '@/components/primitives/ShimmerSkeleton';
 import Link from 'next/link';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -207,7 +208,7 @@ function ResolutionLifecyclePanel({
       } else if (days <= 10) {
         return {
           zoneName: 'Day 9: Borderline Discretionary Grace Window',
-          ruleCode: '14-Day Return Window',
+          ruleCode: '30-Day Trade-In Window',
           ruleSummary: 'Discretionary Grace Waiver for Gold Members: 100% Replacement / Store Credit',
           badgeColor: 'border-transparent bg-[#059669] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
@@ -215,7 +216,7 @@ function ResolutionLifecyclePanel({
       } else if (days <= 30) {
         return {
           zoneName: 'Day 15: 30d Depreciated / Trade-In Corridor',
-          ruleCode: '14-Day Return Window',
+          ruleCode: '30-Day Trade-In Window',
           ruleSummary: '100% Face Value Store Credit or 85% Cash Refund (15% Open-Box Restocking Fee)',
           badgeColor: 'border-transparent bg-[#D97706] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
@@ -223,7 +224,7 @@ function ResolutionLifecyclePanel({
       } else {
         return {
           zoneName: 'Day 45: 365d OEM Warranty RMA',
-          ruleCode: '30-Day Coverage Window',
+          ruleCode: '365-Day OEM Warranty',
           ruleSummary: 'Manufacturer Warranty Service / RMA Repair Only (₹0 Cash Refund)',
           badgeColor: 'border-transparent bg-[#0035A8] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
@@ -472,6 +473,7 @@ function OrderLookupPanel({
   isLoadingOrders,
   isLoadingItems,
   daysSinceDelivery,
+  deliveryStatus,
 }: {
   purchasedOrders: any[];
   selectedOrderRef: string;
@@ -483,6 +485,7 @@ function OrderLookupPanel({
   isLoadingOrders: boolean;
   isLoadingItems: boolean;
   daysSinceDelivery: number;
+  deliveryStatus?: string;
 }) {
   const activeOrder = purchasedOrders.find((o) => (o.order_id || o.id || o.audit_id) === selectedOrderRef) || purchasedOrders[0];
 
@@ -549,7 +552,9 @@ function OrderLookupPanel({
           <span className="font-semibold text-[#A1A1AA]">Delivery Status:</span>
         </div>
         <span className="font-mono font-bold text-white bg-[#059669] border border-transparent px-2 py-0.5 rounded text-[11px]">
-          Delivered {daysSinceDelivery} day(s) ago • Verified from Order Ledger
+          {deliveryStatus && deliveryStatus !== 'DELIVERED'
+            ? `${deliveryStatus.replace(/_/g, ' ')} • claims open once delivered`
+            : `Delivered ${daysSinceDelivery} day(s) ago • Verified from Order Ledger`}
         </span>
       </div>
     </div>
@@ -781,7 +786,7 @@ function ResolutionResultView({
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono font-bold text-amber-400">Day 8–30 Trade-In</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                14-Day Return Window
+                30-Day Trade-In Window
               </span>
             </div>
             <h4 className="text-xs font-bold text-[#FAFAFA]">Trade-In &amp; Depreciated Return</h4>
@@ -795,7 +800,7 @@ function ResolutionResultView({
             <div className="flex items-center justify-between">
               <span className="text-[11px] font-mono font-bold text-[#0052FF]">Day 31–365 RMA</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                30-Day Coverage Window
+                365-Day OEM Warranty
               </span>
             </div>
             <h4 className="text-xs font-bold text-[#FAFAFA]">OEM Manufacturer Warranty</h4>
@@ -1164,7 +1169,12 @@ export function ResolutionClient() {
             statsValue="11 Active Rules"
           />
 
-          {!isLoadingOrders && purchasedOrders.length === 0 ? (
+          {isLoadingOrders ? (
+            <div className="bg-[#141414] border border-[#27272A] rounded-xl p-6 space-y-3" aria-busy="true" aria-label="Loading your orders">
+              <ShimmerSkeleton variant="text" lines={1} />
+              <ShimmerSkeleton variant="card" />
+            </div>
+          ) : purchasedOrders.length === 0 ? (
             <div className="bg-[#141414] border border-[#27272A] rounded-xl p-12 text-center flex flex-col items-center justify-center gap-4">
               <div className="w-16 h-16 rounded-xl bg-[#1E1E1E] border border-[#27272A] flex items-center justify-center text-[#0052FF]">
                 <RotateCcw className="w-8 h-8" />
@@ -1172,7 +1182,7 @@ export function ResolutionClient() {
               <div className="max-w-md space-y-1.5">
                 <h3 className="text-base font-bold text-[#FAFAFA]">No delivered orders found</h3>
                 <p className="text-xs text-[#71717A] leading-relaxed">
-                  No delivered orders found to file a return or claim — Place an order first from our verified catalog to activate returns, replacements, and warranty coverage.
+                  No delivered orders found to file a return or claim. Place an order from the catalog first; returns, replacements and warranty claims are available once it is delivered.
                 </p>
               </div>
               <Link
@@ -1212,7 +1222,7 @@ export function ResolutionClient() {
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-[11px] font-bold bg-[#059669] text-white">
-                          <Clock className="w-3.5 h-3.5" /> Status: {deliveryStatus || 'DELIVERED'}
+                          <Clock className="w-3.5 h-3.5" /> Status: {(deliveryStatus || 'DELIVERED').replace(/_/g, ' ')}
                         </span>
                         <label htmlFor="cardConditionOpened" className="inline-flex items-center gap-2 text-xs font-mono text-[#A1A1AA] cursor-pointer">
                           <input
@@ -1238,6 +1248,7 @@ export function ResolutionClient() {
                       isLoadingOrders={isLoadingOrders}
                       isLoadingItems={isLoadingItems}
                       daysSinceDelivery={daysSinceDelivery}
+                      deliveryStatus={deliveryStatus}
                     />
 
                     <ClaimSubmissionForm

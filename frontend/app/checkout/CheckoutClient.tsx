@@ -1,5 +1,6 @@
 "use client";
 
+import { splitInclusiveGst } from '@/utils/gst';
 import React, { useEffect, useState, Suspense, useMemo } from 'react';
 import { useSearchParams, useRouter } from 'next/navigation';
 import {
@@ -142,7 +143,7 @@ function CheckoutContent() {
     let isMounted = true;
     const fetchWallet = async () => {
       try {
-        const res = await authFetch('/commerce/user-profile');
+        const res = await authFetch('/auth/profile');
         if (res.ok) {
           const data = await res.json();
           if (isMounted && data && typeof data.store_credit_balance_inr === 'number') {
@@ -210,42 +211,15 @@ function CheckoutContent() {
     return parseIndianPincode(pincode);
   }, [pincode]);
 
-  // Statutory Indian GST Breakdown (Tax-Inclusive Retail Standard)
+  // Statutory GST breakdown, tax-inclusive, split per slab by each line's category (dairy 5%, apparel 12%, ...).
   const taxBreakdown = useMemo(() => {
-    const total = cartTotal || 0;
-    const base = Math.round((total / 1.18) * 100) / 100;
-    const totalGst = Math.round((total - base) * 100) / 100;
-
-    if (pincodeAnalysis.isIntraState) {
-      // Intra-state (Karnataka): CGST 9% + SGST 9%
-      const cgst = Math.round((totalGst / 2) * 100) / 100;
-      const sgst = Math.round((totalGst - cgst) * 100) / 100;
-      return {
-        taxableBase: base,
-        totalGst,
-        isIntraState: true,
-        cgstAmount: cgst,
-        sgstAmount: sgst,
-        igstAmount: 0,
-        cgstRate: '9%',
-        sgstRate: '9%',
-        igstRate: '0%',
-      };
-    } else {
-      // Inter-state: IGST 18%
-      return {
-        taxableBase: base,
-        totalGst,
-        isIntraState: false,
-        cgstAmount: 0,
-        sgstAmount: 0,
-        igstAmount: totalGst,
-        cgstRate: '0%',
-        sgstRate: '0%',
-        igstRate: '18%',
-      };
-    }
-  }, [cartTotal, pincodeAnalysis.isIntraState]);
+    const slabs = splitInclusiveGst(
+      items.map((i) => ({ total: Number(i.price_inr) * i.quantity, category: (i as { category?: string }).category }))
+    );
+    const taxableBase = Math.round(slabs.reduce((sum, s) => sum + s.taxableBase, 0) * 100) / 100;
+    const totalGst = Math.round(slabs.reduce((sum, s) => sum + s.gst, 0) * 100) / 100;
+    return { slabs, taxableBase, totalGst, isIntraState: pincodeAnalysis.isIntraState };
+  }, [items, pincodeAnalysis.isIntraState]);
 
   // High-Ticket Tranche Schedule Calculation
   useEffect(() => {
@@ -276,14 +250,6 @@ function CheckoutContent() {
 
       // Local fallback calculation matching backend logic
       const count = Math.ceil(total / RAZORPAY_TEST_MODE_CEILING_INR);
-      const milestoneNames = [
-        'Milestone 1: Procurement & Reservation Lock',
-        'Milestone 2: Security & Allocation Verification',
-        'Milestone 3: Quality Compliance & Packaging',
-        'Milestone 4: Dispatch & Transit Handover',
-        'Milestone 5: Final Delivery Clearance',
-        'Milestone 6: Extended Warranty Activation',
-      ];
       let remaining = total;
       const tranches: TrancheItem[] = [];
       for (let i = 1; i <= count; i++) {
@@ -293,7 +259,7 @@ function CheckoutContent() {
           tranche_index: i,
           tranche_total_count: count,
           amount_inr: amt,
-          milestone_name: milestoneNames[i - 1] || `Milestone ${i}: Tranche Settlement`,
+          milestone_name: `Payment ${i} of ${count}`,
           status: 'PENDING',
         });
       }
@@ -377,7 +343,7 @@ function CheckoutContent() {
     const orderItems = items.map((i) => ({
       product_id: i.id,
       quantity: i.quantity,
-      price_inr: Number(i.negotiatedPrice || i.price_inr),
+      negotiation_lease_id: i.negotiationLeaseId || (i as any).negotiation_lease_id || i.dealToken || undefined,
       title: i.title,
     }));
 
@@ -398,7 +364,6 @@ function CheckoutContent() {
         total_amount_inr: cartTotal,
         user_intent: dynamicIntent,
         step_up_token: tokenToUse,
-        step_up_verified: Boolean(tokenToUse),
         delivery_pincode: pincode,
         delivery_zone: pincodeAnalysis.zone,
         delivery_eta: pincodeAnalysis.deliveryEta,
@@ -495,7 +460,7 @@ function CheckoutContent() {
           </div>
           <h1 className="text-xl font-bold text-blade-text-primary">Your Cart is Empty</h1>
           <p className="text-xs text-blade-text-muted">
-            You do not have any items in your active shopping cart. Explore the catalog to discover products and initiate checkout.
+            Your cart is empty. Browse the catalog to add products.
           </p>
           <Link
             href="/products"
@@ -547,7 +512,7 @@ function CheckoutContent() {
                         <h4 className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
                           High-Ticket Multi-Tranche Settlement Active
                           <span className="px-1.5 py-0.2 bg-[#1E1E1E] text-indigo-200 border border-[#27272A] rounded text-[10px] font-mono">
-                            {trancheSchedule.tranche_count} Milestones
+                            {trancheSchedule.tranche_count} Payments
                           </span>
                         </h4>
                         <p className="text-[11px] text-indigo-300">
@@ -767,22 +732,24 @@ function CheckoutContent() {
                   <span>₹{formatINR(taxBreakdown.taxableBase)}</span>
                 </div>
 
-                {taxBreakdown.isIntraState ? (
-                  <>
-                    <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                      <span>Intra-State CGST (9.0%)</span>
-                      <span>₹{formatINR(taxBreakdown.cgstAmount)}</span>
+                {taxBreakdown.slabs.map((slab) =>
+                  taxBreakdown.isIntraState ? (
+                    <React.Fragment key={slab.rate}>
+                      <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
+                        <span>Intra-State CGST ({(slab.rate * 50).toFixed(1)}%)</span>
+                        <span>₹{formatINR(Math.round((slab.gst / 2) * 100) / 100)}</span>
+                      </div>
+                      <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
+                        <span>Intra-State SGST ({(slab.rate * 50).toFixed(1)}%)</span>
+                        <span>₹{formatINR(Math.round((slab.gst - Math.round((slab.gst / 2) * 100) / 100) * 100) / 100)}</span>
+                      </div>
+                    </React.Fragment>
+                  ) : (
+                    <div key={slab.rate} className="flex justify-between items-center text-blade-text-muted text-[11px]">
+                      <span>Inter-State IGST ({(slab.rate * 100).toFixed(1)}%)</span>
+                      <span>₹{formatINR(slab.gst)}</span>
                     </div>
-                    <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                      <span>Intra-State SGST (9.0%)</span>
-                      <span>₹{formatINR(taxBreakdown.sgstAmount)}</span>
-                    </div>
-                  </>
-                ) : (
-                  <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                    <span>Inter-State IGST (18.0%)</span>
-                    <span>₹{formatINR(taxBreakdown.igstAmount)}</span>
-                  </div>
+                  )
                 )}
 
                 {applyWalletCredit && walletBalance > 0 && (

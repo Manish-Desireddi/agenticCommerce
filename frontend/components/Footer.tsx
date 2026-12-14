@@ -6,39 +6,24 @@ import { AgenticCommerceLogo } from '@/components/AgenticCommerceLogo';
 import { getApiEndpoint } from '@/utils/apiConfig';
 import { ShieldCheck, Activity, Lock, Cpu, GitFork } from 'lucide-react';
 
+import { useVisibleInterval } from '@/hooks/useVisibleInterval';
+
 export const Footer = () => {
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
   const [isHealthy, setIsHealthy] = useState<boolean>(true);
 
-  useEffect(() => {
-    let isMounted = true;
-    const checkHealth = async () => {
-      try {
-        const start = performance.now();
-        const res = await fetch(getApiEndpoint('/health/live'), { cache: 'no-store' });
-        const duration = Math.round(performance.now() - start);
-        if (isMounted) {
-          if (res.ok) {
-            setLatencyMs(duration);
-            setIsHealthy(true);
-          } else {
-            setIsHealthy(false);
-          }
-        }
-      } catch {
-        if (isMounted) {
-          setIsHealthy(false);
-        }
-      }
-    };
+  const checkHealth = async () => {
+    try {
+      const start = performance.now();
+      const res = await fetch(getApiEndpoint('/health/live'), { cache: 'no-store' });
+      setLatencyMs(Math.round(performance.now() - start));
+      setIsHealthy(res.ok);
+    } catch {
+      setIsHealthy(false);
+    }
+  };
 
-    checkHealth();
-    const interval = setInterval(checkHealth, 30000);
-    return () => {
-      isMounted = false;
-      clearInterval(interval);
-    };
-  }, []);
+  useVisibleInterval(checkHealth, 60_000);
 
   const openCookiePreferences = (e: React.MouseEvent) => {
     e.preventDefault();
@@ -73,8 +58,8 @@ export const Footer = () => {
                   {isHealthy ? 'All Systems Operational' : 'Service Notice'}
                 </span>
                 <span className="text-[#3F3F46]">|</span>
-                <span className="text-white font-bold uppercase text-[9px] tracking-wider bg-[#059669] px-1.5 py-0.5 rounded">
-                  Verified Safe
+                <span className="text-white font-bold uppercase text-[9px] tracking-wider bg-[#0052FF] px-1.5 py-0.5 rounded">
+                  Demo
                 </span>
               </div>
             </div>
@@ -169,17 +154,17 @@ export const Footer = () => {
         {/* Bottom Bar: Legal & Engine Metadata */}
         <div className="mt-12 pt-6 border-t border-[#27272A] flex flex-col sm:flex-row justify-between items-center gap-4 text-[11px] text-[#71717A] font-mono">
           <div className="flex items-center gap-3">
-            <span>&copy; {new Date().getFullYear()} Agentic Commerce Engine Inc.</span>
+            <span>&copy; {new Date().getFullYear()} Agentic Commerce Engine</span>
             <span className="hidden sm:inline">&bull;</span>
             <span className="flex items-center gap-1 text-[#A1A1AA]">
               <Lock className="w-3 h-3 text-[#059669]" />
-              <span>Razorpay Level-1 Vault</span>
+              <span>Razorpay test mode: no real money</span>
             </span>
           </div>
 
           <div className="flex items-center gap-2 text-[#A1A1AA]">
             <Cpu className="w-3 h-3 text-blade-primary-accent" />
-            <span>Enterprise Commerce Platform</span>
+            <span>Simulated storefront</span>
           </div>
 
           <div className="flex items-center gap-4">

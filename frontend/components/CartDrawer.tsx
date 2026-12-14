@@ -1,5 +1,7 @@
 'use client';
 
+import { splitInclusiveGst } from '@/utils/gst';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import React, { useState, useEffect } from 'react';
 import ReactDOM from 'react-dom';
 import { motion, AnimatePresence } from 'framer-motion';
@@ -57,6 +59,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   const [walletBalance, setWalletBalance] = useState<number>(0);
 
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogA11y<HTMLDivElement>(isOpen, onClose);
 
   useEffect(() => {
     setMounted(true);
@@ -124,7 +127,15 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
     };
   }, [isOpen, items]);
 
-  const estimatedGstAmount = Math.round((netSubtotal * 0.18) / 1.18);
+  // Per-category slabs (dairy 5%, apparel 12%, electronics 18%); the bundle discount is spread pro rata.
+  const gstSlabs = splitInclusiveGst(
+    items.map((i) => ({
+      total: rawSubtotal > 0 ? (i.price_inr * i.quantity * netSubtotal) / rawSubtotal : 0,
+      category: (i as { category?: string }).category,
+    }))
+  );
+  const estimatedGstAmount = Math.round(gstSlabs.reduce((sum, slab) => sum + slab.gst, 0));
+  const estimatedGstLabel = gstSlabs.length === 1 ? `${Math.round(gstSlabs[0].rate * 100)}%` : 'mixed rates';
   const creditApplied = applyWallet ? Math.min(walletBalance, netSubtotal) : 0;
   const finalPayable = Math.max(0, netSubtotal - creditApplied);
 
@@ -133,7 +144,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
   return ReactDOM.createPortal(
     <AnimatePresence>
       {isOpen && (
-        <div className="fixed inset-0 z-[200] overflow-hidden">
+        <div className="fixed inset-0 z-[200] overflow-hidden" role="dialog" aria-modal="true" aria-label="Shopping bag" ref={dialogRef}>
           {/* Backdrop */}
           <motion.div
             initial={{ opacity: 0 }}
@@ -307,7 +318,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </>
                     ) : (
                       <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                        <span>Estimated GST (18% incl.):</span>
+                        <span>Estimated GST ({estimatedGstLabel} incl.):</span>
                         <span className="tabular-nums">₹{formatINR(estimatedGstAmount)}</span>
                       </div>
                     )}

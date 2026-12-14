@@ -53,17 +53,15 @@ export async function bootstrapGuestSession(force: boolean = false): Promise<{ t
 
   guestBootstrapPromise = (async () => {
     try {
-      let stableGuestId = localStorage.getItem('agentic_guest_id');
-      if (!stableGuestId) {
-        stableGuestId = `usr_guest_${Math.random().toString(36).substring(2, 12)}`;
-        localStorage.setItem('agentic_guest_id', stableGuestId);
-      }
+      // The server mints the guest id and a key proving it is ours; a client-made id is never trusted.
+      const stableGuestId = localStorage.getItem('agentic_guest_id');
+      const guestKey = localStorage.getItem('agentic_guest_key');
 
       const guestEndpoint = getApiEndpoint('/auth/guest');
       const gRes = await fetch(guestEndpoint, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ guest_id: stableGuestId }),
+        body: JSON.stringify({ guest_id: stableGuestId || undefined, guest_key: guestKey || undefined }),
       });
 
       if (!gRes.ok) {
@@ -71,8 +69,10 @@ export async function bootstrapGuestSession(force: boolean = false): Promise<{ t
       }
 
       const gData = await gRes.json();
+      localStorage.setItem('agentic_guest_id', gData.user_id);
+      if (gData.guest_key) localStorage.setItem('agentic_guest_key', gData.guest_key);
       const guestProfile: UserProfile = {
-        id: gData.user_id || stableGuestId,
+        id: gData.user_id,
         email: gData.email,
         role: 'shopper',
         tier: gData.tier || 'standard',
@@ -129,6 +129,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       localStorage.removeItem('agentic_user_profile');
       localStorage.removeItem('agentic_user_role');
       localStorage.removeItem('agentic_guest_id');
+      localStorage.removeItem('agentic_guest_key');
       window.dispatchEvent(new CustomEvent('agentic:auth_changed'));
     }
   }, []);
@@ -396,6 +397,11 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       clearSession();
       if (typeof window !== 'undefined') {
         localStorage.removeItem('agentic_guest_id');
+        localStorage.removeItem('agentic_guest_key');
+        // Per-user browser state must not carry over to whoever uses this browser next.
+        localStorage.removeItem('agentic_commerce_cart');
+        sessionStorage.removeItem('agentic_resolution_state');
+        sessionStorage.removeItem('agentic_workbench_inflight_query');
       }
       toast.info('Logged out');
       setIsLoading(false);

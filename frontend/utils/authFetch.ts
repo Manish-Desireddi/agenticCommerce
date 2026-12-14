@@ -12,6 +12,8 @@ import { getApiEndpoint } from './apiConfig';
 import { bootstrapGuestSession } from '@/context/AuthContext';
 
 const inFlightMutations = new Map<string, Promise<Response>>();
+// Identical reads issued while one is already in flight (e.g. several components asking for the profile on load) share it.
+const inFlightReads = new Map<string, Promise<Response>>();
 
 /**
  * Computes a SHA-256 hash string for an idempotency seed.
@@ -38,10 +40,58 @@ async function computeHash(message: string): Promise<string> {
   return `fallback-${Math.abs(hash).toString(16)}-${Date.now()}`;
 }
 
+export interface AuthFetchOptions extends RequestInit {
+  /** Abort after this many ms (default 30s). 0 disables the timer; the caller's own signal still applies. */
+  timeoutMs?: number;
+}
+
+const DEFAULT_TIMEOUT_MS = 30_000;
+const MAX_RATE_LIMIT_WAIT_MS = 3_000;
+
+/** Combines the caller's signal with a timeout so no request can hang a screen forever. */
+function withTimeout(signal: AbortSignal | null | undefined, timeoutMs: number): { signal: AbortSignal; done: () => void } {
+  const controller = new AbortController();
+  const onCallerAbort = () => controller.abort(signal?.reason ?? new DOMException('Request cancelled', 'AbortError'));
+  if (signal) {
+    if (signal.aborted) onCallerAbort();
+    else signal.addEventListener('abort', onCallerAbort, { once: true });
+  }
+  const timer = timeoutMs > 0
+    ? setTimeout(() => controller.abort(new DOMException(`Request timed out after ${timeoutMs}ms`, 'TimeoutError')), timeoutMs)
+    : null;
+  return {
+    signal: controller.signal,
+    done: () => {
+      if (timer) clearTimeout(timer);
+      signal?.removeEventListener('abort', onCallerAbort);
+    },
+  };
+}
+
+async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
+  const { signal, done } = withTimeout(init.signal, timeoutMs);
+  try {
+    return await fetch(url, { ...init, signal });
+  } finally {
+    done();
+  }
+}
+
+/** One polite retry for a rate-limited read; mutations are never replayed automatically. */
+async function fetchWithRateLimitRetry(url: string, init: RequestInit, timeoutMs: number, canRetry: boolean): Promise<Response> {
+  const res = await timedFetch(url, init, timeoutMs);
+  if (res.status !== 429 || !canRetry) return res;
+  const retryAfter = Number(res.headers.get('Retry-After'));
+  const waitMs = Math.min(Number.isFinite(retryAfter) && retryAfter > 0 ? retryAfter * 1000 : 1000, MAX_RATE_LIMIT_WAIT_MS);
+  await new Promise((resolve) => setTimeout(resolve, waitMs));
+  return timedFetch(url, init, timeoutMs);
+}
+
 export async function authFetch(
   endpoint: string,
-  options: RequestInit = {}
+  rawOptions: AuthFetchOptions = {}
 ): Promise<Response> {
+  const { timeoutMs = DEFAULT_TIMEOUT_MS, ...options } = rawOptions;
   const url = getApiEndpoint(endpoint);
   const method = (options.method || 'GET').toUpperCase();
   const headers = new Headers(options.headers || {});
@@ -81,10 +131,8 @@ export async function authFetch(
       }
     }
 
-    const userOpenRouterKey = localStorage.getItem('agentic_openrouter_key');
-    if (userOpenRouterKey && !headers.has('X-OpenRouter-Key')) {
-      headers.set('X-OpenRouter-Key', userOpenRouterKey.trim());
-    }
+    // A user's OpenRouter key is stored server-side (encrypted); it is never kept in the browser or sent per request.
+    localStorage.removeItem('agentic_openrouter_key');
   }
 
   if (
@@ -119,8 +167,7 @@ export async function authFetch(
 
     const fetchPromise = (async () => {
       try {
-        const res = await fetch(url, { ...options, headers });
-        return res;
+        return await fetchWithRateLimitRetry(url, { ...options, headers }, timeoutMs, false);
       } finally {
         inFlightMutations.delete(flightKey);
       }
@@ -131,6 +178,17 @@ export async function authFetch(
   }
 
   // Standard non-mutating request
-  const res = await fetch(url, { ...options, headers });
-  return res;
+  if (method !== 'GET' || options.signal) {
+    return fetchWithRateLimitRetry(url, { ...options, headers }, timeoutMs, method === 'GET');
+  }
+
+  const readKey = `${url}|${headers.get('Authorization') || ''}`;
+  const pending = inFlightReads.get(readKey);
+  if (pending) return (await pending).clone();
+
+  const request = fetchWithRateLimitRetry(url, { ...options, headers }, timeoutMs, true).finally(() => {
+    inFlightReads.delete(readKey);
+  });
+  inFlightReads.set(readKey, request);
+  return (await request).clone();
 }

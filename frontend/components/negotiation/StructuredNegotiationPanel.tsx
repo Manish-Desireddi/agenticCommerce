@@ -1,5 +1,6 @@
 'use client';
 
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import React, { useState, useMemo, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { createPortal } from 'react-dom';
@@ -117,7 +118,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
     'Student / Educational Setup',
     'Startup / Team Bulk Order',
     'Price-Matching Competitor',
-    'Tight Immediate Cashflow — Need Split Tranches',
+    'Tight Immediate Cashflow, Need Split Tranches',
     'Bundle with Accessories',
   ];
 
@@ -526,7 +527,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
               </button>
             </div>
             <div className="text-[11px] text-blade-muted font-sans flex-1">
-              Volume-based pricing unlocks higher negotiation corridor elasticity.
+              Larger quantities widen the price range you can negotiate within.
             </div>
           </div>
         </div>
@@ -977,19 +978,7 @@ export function ProductNegotiateButton({ product }: { product: any }) {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    };
-  }, [isOpen]);
+  useBodyScrollLock(isOpen);
 
   const price = Number(product?.price_inr || 0);
   const isMicroItem = price < 1000;

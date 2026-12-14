@@ -8,6 +8,7 @@ import { motion, AnimatePresence } from 'framer-motion';
 import { useConfig } from '@/context/ConfigContext';
 import { toast } from 'sonner';
 import { getApiEndpoint, authFetch } from '@/utils/apiConfig';
+import { useVisibleInterval } from '@/hooks/useVisibleInterval';
 import { sharedA2AStream } from '@/utils/sharedA2AStream';
 import { BreadcrumbNav } from '@/components/BreadcrumbNav';
 
@@ -41,8 +42,8 @@ export default function AgentTracePage() {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
           setMessages(prev => {
-            const existingIds = new Set(prev.map(m => m.id));
-            const fresh = data.filter((m: any) => !existingIds.has(m.id));
+            const seen = new Set(prev.map(m => m.id));
+            const fresh = data.filter((m: any) => (seen.has(m.id) ? false : (seen.add(m.id), true)));
             return [...prev, ...fresh].slice(-20);
           });
         }
@@ -101,11 +102,7 @@ export default function AgentTracePage() {
     }
   };
 
-  useEffect(() => {
-    fetchSwarmStats();
-    const interval = setInterval(fetchSwarmStats, 8000);
-    return () => clearInterval(interval);
-  }, []);
+  useVisibleInterval(fetchSwarmStats, 10_000);
 
   const handleFlushNegotiator = async () => {
     if (isFlushing) return;
@@ -131,61 +128,61 @@ export default function AgentTracePage() {
 
     let eventSource: EventSource | null = null;
     let isDisposed = false;
+    let retryTimer: ReturnType<typeof setTimeout> | null = null;
 
-    const getStreamUrl = () => {
-      const base = getApiEndpoint('/stream/a2a');
-      const token = typeof window !== 'undefined'
-        ? (localStorage.getItem('agentic_auth_token') || localStorage.getItem('sb-access-token'))
-        : null;
-      return token ? `${base}?token=${encodeURIComponent(token.trim())}` : base;
+    // The bearer token never goes in the URL (the server rejects it, and URLs end up in logs and history).
+    // A short-lived single-use ticket is issued over an authenticated POST instead, then spent on connect.
+    const connect = async () => {
+      if (isDisposed) return;
+      try {
+        const res = await authFetch('/stream/ticket', { method: 'POST', timeoutMs: 10_000 });
+        if (!res.ok) throw new Error(`ticket request failed (HTTP ${res.status})`);
+        const { ticket } = await res.json();
+        if (!ticket || isDisposed) return;
+
+        eventSource = new EventSource(`${getApiEndpoint('/stream/a2a')}?ticket=${encodeURIComponent(ticket)}`);
+
+        eventSource.onmessage = (event) => {
+          if (isDisposed) return;
+          try {
+            const msg = JSON.parse(event.data);
+            if (
+              msg.type === 'ping' ||
+              msg.type === 'heartbeat' ||
+              msg.type === 'warning' ||
+              msg.event === 'swarm.handshake' ||
+              msg.event === 'telemetry.heartbeat' ||
+              msg.event === 'telemetry.status' ||
+              !msg.method ||
+              (!msg.from && !msg.to)
+            ) {
+              return;
+            }
+            // The same frame can arrive from both the history fetch and the live stream; keep one per id.
+            setMessages(prev => (prev.some(m => m.id && m.id === msg.id) ? prev : [...prev, msg]).slice(-10));
+          } catch (err) {
+            console.debug('[A2A Telemetry] Unparsed stream frame:', err);
+          }
+        };
+
+        // A spent ticket cannot be reused by EventSource's own reconnect, so drop it and fetch a fresh one.
+        eventSource.onerror = () => {
+          eventSource?.close();
+          eventSource = null;
+          if (!isDisposed) retryTimer = setTimeout(connect, 5000);
+        };
+      } catch (err) {
+        console.debug('[A2A Telemetry] Stream connect failed, retrying:', err);
+        if (!isDisposed) retryTimer = setTimeout(connect, 8000);
+      }
     };
 
-    try {
-      const streamUrl = getStreamUrl();
-      eventSource = new EventSource(streamUrl);
-
-      eventSource.onopen = () => {
-        console.info('[A2A Telemetry] Connected to Server-Sent Events stream:', streamUrl);
-      };
-
-      eventSource.onmessage = (event) => {
-        if (isDisposed) return;
-        try {
-          const msg = JSON.parse(event.data);
-          if (
-            msg.type === 'ping' ||
-            msg.type === 'heartbeat' ||
-            msg.type === 'warning' ||
-            msg.event === 'swarm.handshake' ||
-            msg.event === 'telemetry.heartbeat' ||
-            msg.event === 'telemetry.status' ||
-            !msg.method ||
-            (!msg.from && !msg.to)
-          ) {
-            return;
-          }
-          setMessages(prev => [...prev, msg].slice(-10)); // Retain last 10 traces
-        } catch (err) {
-          console.debug('[A2A Telemetry] Unparsed stream frame:', err);
-        }
-      };
-
-      eventSource.onerror = (err) => {
-        console.warn('[A2A Telemetry] SSE stream event interruption:', err);
-      };
-    } catch (err) {
-      console.error('[A2A Telemetry] Failed to instantiate EventSource:', err);
-    }
+    connect();
 
     return () => {
       isDisposed = true;
-      if (eventSource) {
-        try {
-          eventSource.close();
-        } catch (err) {
-          console.debug('[A2A Telemetry] Cleanup warning:', err);
-        }
-      }
+      if (retryTimer) clearTimeout(retryTimer);
+      eventSource?.close();
     };
   }, [isPlaying]);
 

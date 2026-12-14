@@ -143,12 +143,11 @@ function buildRazorpayOptions(
     currency: 'INR',
     name: 'Agentic Commerce',
     description: order.title || 'Agentic Purchase Order',
-    image: 'https://agentic_commerce.com/favicon.png',
     handler: createPaymentSuccessHandler(order.order_id, onSuccess),
     prefill: {
-      name: 'AI Agent Autonomous Buyer',
-      email: order.customer_email || 'agent.buyer@example.com',
-      contact: order.customer_phone || '+919876543210',
+      name: undefined,
+      email: order.customer_email || undefined,
+      contact: order.customer_phone || undefined,
       method: 'card',
     },
     notes: {

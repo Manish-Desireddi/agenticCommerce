@@ -1,5 +1,7 @@
 'use client';
 
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { ShieldCheck, X, FileText, CheckCircle2, AlertCircle } from 'lucide-react';
@@ -16,19 +18,8 @@ export const PolicyModalButton = ({ product }: { product: any }) => {
     setMounted(true);
   }, []);
 
-  useEffect(() => {
-    if (isOpen) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    };
-  }, [isOpen]);
+  useBodyScrollLock(isOpen);
+  const dialogRef = useDialogA11y<HTMLDivElement>(isOpen, () => setIsOpen(false));
 
   const handleClose = () => {
     setIsOpen(false);
@@ -59,6 +50,8 @@ export const PolicyModalButton = ({ product }: { product: any }) => {
           onClick={handleClose}
           role="dialog"
           aria-modal="true"
+          aria-label="Post-purchase policy"
+          ref={dialogRef}
         >
           <motion.div 
             initial={{ opacity: 0, scale: 0.95, y: 10 }}

@@ -98,7 +98,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const [isSettingsOpen, setIsSettingsOpen] = useState<boolean>(false);
   const [networkCondition, setNetworkCondition] = useState<NetworkCondition>('online');
   const [latencyMs, setLatencyMs] = useState<number | null>(null);
-  const [catalogTotalCount, setCatalogTotalCount] = useState<number>(10032);
+  const [catalogTotalCount, setCatalogTotalCount] = useState<number>(0); // 0 = not loaded yet; never show an invented count
   const [architectureTelemetry, setArchitectureTelemetry] = useState<any | null>(null);
 
   const fetchCatalogCount = useCallback(async () => {
@@ -119,7 +119,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
         if (cnt > 0) setCatalogTotalCount(cnt);
       }
     } catch {
-      // Retain 10,032 default
+      // Count stays unknown; callers render a placeholder
     }
   }, []);
 
@@ -260,7 +260,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   useEffect(() => {
     fetchConfig();
     fetchCatalogCount();
-    fetchArchitectureTelemetry();
+    // Architecture telemetry is fetched by the docs page when it is opened, not on every page load.
     checkBackendHealth();
     if (user?.role === 'merchant_admin') {
       fetchModels();
@@ -320,7 +320,7 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
   const updateConfig = async (newFields: Partial<RuntimeConfig>): Promise<boolean> => {
     setIsSavingConfig(true);
     try {
-      const res = await fetch(getApiEndpoint('/config'), {
+      const res = await authFetch('/config', {
         method: 'PATCH',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(newFields)
@@ -394,10 +394,10 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
           masked_key: masked,
           active_model_id: data.active_model || prev.active_model_id || 'meta-llama/llama-3.1-70b-instruct'
         }));
-        toast.success('OpenRouter API key securely persisted to .env');
+        toast.success('OpenRouter API key saved to .env');
         return {
           success: true,
-          message: data.message || 'OpenRouter API key securely persisted to .env',
+          message: data.message || 'OpenRouter API key saved to .env',
           masked_key: masked
         };
       } else {

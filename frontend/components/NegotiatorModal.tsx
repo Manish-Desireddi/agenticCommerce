@@ -1,4 +1,5 @@
 'use client';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import React, { useEffect, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { StructuredNegotiationPanel } from '@/components/negotiation/StructuredNegotiationPanel';
@@ -19,6 +20,7 @@ export const NegotiatorModal: React.FC<NegotiatorModalProps> = ({
 }) => {
   const [mounted, setMounted] = useState(false);
   useBodyScrollLock(isOpen);
+  const dialogRef = useDialogA11y<HTMLDivElement>(isOpen, onClose);
 
   useEffect(() => {
     setMounted(true);
@@ -36,6 +38,8 @@ export const NegotiatorModal: React.FC<NegotiatorModalProps> = ({
       onClick={handleClose}
       role="dialog"
       aria-modal="true"
+      aria-label={`Negotiate price for ${product?.title || 'this item'}`}
+      ref={dialogRef}
     >
       <div
         className="w-full max-w-lg max-h-[85dvh] sm:max-h-[88dvh] my-auto flex flex-col overflow-hidden rounded-xl bg-[#141414] border border-[#27272A]"

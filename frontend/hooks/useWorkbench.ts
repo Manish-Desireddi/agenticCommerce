@@ -41,6 +41,7 @@ export function useWorkbench(): WorkbenchState &
     setApiError,
     executeQuery,
     resetQuery,
+    cancelQuery,
     fetchAuditData,
   } = useWorkbenchQuery({
     onSubagentsUpdate: setSubagents,
@@ -86,6 +87,7 @@ export function useWorkbench(): WorkbenchState &
     initiateCheckout,
     cartCheckout,
     resetQuery,
+    cancelQuery,
     toggleCart,
     fetchAuditData,
     settlementOrder,

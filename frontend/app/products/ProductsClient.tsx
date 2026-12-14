@@ -1,10 +1,11 @@
 'use client';
 
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import { useSearchParams } from 'next/navigation';
 import { ProductCard } from '@/components/ProductCard';
 import type { Product } from '@/types/workbench.types';
 import { useCart } from '@/context/CartContext';
+import { useConfig } from '@/context/ConfigContext';
 import { createDirectOrderPayload, type OrderDetails } from '@/components/OfficialCheckout';
 import { AutonomousSettlementModal } from '@/components/AutonomousSettlementModal';
 import { LoadingState } from '@/components/states/LoadingState';
@@ -77,6 +78,7 @@ function ErrorBoundaryView({
 }
 
 export default function ProductsClient() {
+  const { catalogTotalCount } = useConfig();
   const { addToCart } = useCart();
   const searchParams = useSearchParams();
   const [selectedCategory, setSelectedCategory] = useState('ALL');
@@ -96,6 +98,34 @@ export default function ProductsClient() {
       }
     }
   }, [searchParams, selectedCategory]);
+
+  // Restore search, sort and stock filter from a shared link, once.
+  const restoredFromUrl = useRef(false);
+  useEffect(() => {
+    if (restoredFromUrl.current) return;
+    restoredFromUrl.current = true;
+    const q = searchParams.get('q');
+    const sort = searchParams.get('sort');
+    if (q) {
+      setSearchFilter(q);
+      setDebouncedSearch(q);
+    }
+    if (sort === 'price_asc' || sort === 'price_desc') setSortBy(sort);
+    if (searchParams.get('stock') === '1') setInStockOnly(true);
+  }, [searchParams]);
+
+  // Keep the address bar in step with the filters so a view can be shared and survives reload and Back.
+  useEffect(() => {
+    if (!restoredFromUrl.current || typeof window === 'undefined') return;
+    const params = new URLSearchParams(window.location.search);
+    const set = (key: string, value: string | null) => (value ? params.set(key, value) : params.delete(key));
+    set('q', debouncedSearch.trim() || null);
+    set('category', selectedCategory !== 'ALL' ? selectedCategory : null);
+    set('sort', sortBy !== 'relevance' ? sortBy : null);
+    set('stock', inStockOnly ? '1' : null);
+    const next = `${window.location.pathname}${params.toString() ? `?${params}` : ''}`;
+    if (next !== `${window.location.pathname}${window.location.search}`) window.history.replaceState(null, '', next);
+  }, [debouncedSearch, selectedCategory, sortBy, inStockOnly]);
 
   // 4G-optimized 300ms debounce
   useEffect(() => {
@@ -207,7 +237,7 @@ export default function ProductsClient() {
 
   const categories = ['ALL', 'Apparel', 'Dairy', 'Bakery', 'Wearables', 'Power', 'Electronics'];
 
-  const totalDisplayCount = catalogData?.in_stock_sku_count ?? catalogData?.total ?? 10000;
+  const totalDisplayCount: number | null = catalogData?.in_stock_sku_count ?? catalogData?.total ?? (catalogTotalCount || null);
 
   return (
     <div className="min-h-screen bg-[#0A0A0A] text-[#FAFAFA] flex flex-col font-sans selection:bg-[#0052FF] selection:text-[#0052FF]">
@@ -222,7 +252,7 @@ export default function ProductsClient() {
             badgeText="VERIFIED MERCHANT CATALOG"
             BadgeIcon={LayoutGrid}
             statsLabel="Active SKUs:"
-            statsValue={`${totalDisplayCount.toLocaleString('en-IN')} Products`}
+            statsValue={`${totalDisplayCount === null ? '…' : totalDisplayCount.toLocaleString('en-IN')} Products`}
           />
 
           {/* Sticky 4G-Optimized Hybrid Search & Filter Toolbar */}
@@ -242,7 +272,7 @@ export default function ProductsClient() {
                 {searchFilter && (
                   <button
                     onClick={() => setSearchFilter('')}
-                    className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 text-[#71717A] hover:text-[#FAFAFA] rounded cursor-pointer"
+                    className="absolute right-1.5 top-1/2 -translate-y-1/2 p-2 min-w-8 min-h-8 inline-flex items-center justify-center text-[#71717A] hover:text-[#FAFAFA] rounded cursor-pointer"
                     aria-label="Clear search"
                   >
                     <X className="w-3.5 h-3.5" />
@@ -298,7 +328,7 @@ export default function ProductsClient() {
                 <button
                   key={c}
                   onClick={() => setSelectedCategory(c)}
-                  className={`px-3 py-1.5 rounded-[5px] text-xs font-semibold whitespace-nowrap transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0052FF] ${selectedCategory === c
+                  className={`px-3 py-2 min-h-9 rounded-[5px] text-xs font-semibold whitespace-nowrap transition-all cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-[#0052FF] ${selectedCategory === c
                     ? 'bg-[#0052FF] text-white font-bold'
                     : 'bg-[#1E1E1E] text-[#71717A] hover:text-[#FAFAFA] border border-[#27272A] hover:bg-[#262626]'
                     }`}
@@ -326,7 +356,11 @@ export default function ProductsClient() {
               {!isLoading && products.length === 0 ? (
                 <div className="p-8 text-center text-[#71717A] bg-[#141414] border border-[#27272A] rounded-[8px]">
                   <p className="text-sm font-medium text-[#FAFAFA]">No products found for "{searchFilter || selectedCategory}".</p>
-                  <p className="text-xs text-[#71717A] mt-1">Try broadening your search term or selecting another category.</p>
+                  <p className="text-xs text-[#71717A] mt-1">
+                    {/(?:under|below|less than|within|upto|up to)\s*₹?\s*[\d,]+/i.test(searchFilter)
+                      ? 'The price limit in your search is applied as a filter. Try a higher limit or a broader term.'
+                      : 'Try broadening your search term or selecting another category.'}
+                  </p>
                   <button
                     onClick={() => {
                       setSelectedCategory('ALL');

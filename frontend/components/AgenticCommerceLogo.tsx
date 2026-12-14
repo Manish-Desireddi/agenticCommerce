@@ -1,11 +1,14 @@
-import React from 'react';
+import React, { useId } from 'react';
 
 export const AgenticCommerceLogo = ({
   className = 'w-6 h-6',
 }: {
   className?: string;
   fill?: string;
-}) => (
+}) => {
+  // Unique per instance: the logo renders several times per page and duplicate SVG ids make gradients collide.
+  const uid = `logo-${useId().replace(/:/g, '')}`;
+  return (
   <svg
     viewBox="0 0 500 500"
     xmlns="http://www.w3.org/2000/svg"
@@ -14,42 +17,42 @@ export const AgenticCommerceLogo = ({
     aria-label="Agentic Commerce Logo"
   >
 <defs>
-<clipPath id="agentic-3d-cart-badgeClip"><rect width="500" height="500" rx="90"/></clipPath>
-<linearGradient id="agentic-3d-cart-chassisSideGrad">
+<clipPath id={`${uid}-badgeClip`}><rect width="500" height="500" rx="90"/></clipPath>
+<linearGradient id={`${uid}-chassisSideGrad`}>
 <stop offset="0" stopColor="#00F0FF"/><stop offset=".5" stopColor="#7C3AED"/><stop offset="1" stopColor="#FF2E93"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-chassisFrontGrad">
+<linearGradient id={`${uid}-chassisFrontGrad`}>
 <stop offset="0" stopColor="#FF2E93"/><stop offset=".5" stopColor="#FFB800"/><stop offset="1" stopColor="#FF5500"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-sideWallFill">
+<linearGradient id={`${uid}-sideWallFill`}>
 <stop offset="0" stopColor="#090E26"/><stop offset=".5" stopColor="#12133D"/><stop offset="1" stopColor="#1F1545"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-frontFaceFill">
+<linearGradient id={`${uid}-frontFaceFill`}>
 <stop offset="0" stopColor="#2D0D42"/><stop offset="1" stopColor="#180B2E"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-topBevelGrad">
+<linearGradient id={`${uid}-topBevelGrad`}>
 <stop offset="0" stopColor="#00F0FF"/><stop offset=".5" stopColor="#E0F2FE"/><stop offset="1" stopColor="#38BDF8"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-sideBevelGrad">
+<linearGradient id={`${uid}-sideBevelGrad`}>
 <stop offset="0" stopColor="#0043D1"/><stop offset=".5" stopColor="#FF6B00"/><stop offset="1" stopColor="#FFB800"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-slatForeGrad" y2="1">
+<linearGradient id={`${uid}-slatForeGrad`} y2="1">
 <stop offset="0" stopColor="#00F0FF"/><stop offset=".5" stopColor="#EC4899"/><stop offset="1" stopColor="#FF6B00"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-slatBackGrad" y2="1">
+<linearGradient id={`${uid}-slatBackGrad`} y2="1">
 <stop offset="0" stopColor="#1E1B4B"/><stop offset=".5" stopColor="#701A75"/><stop offset="1" stopColor="#3B0764"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-railGrad">
+<linearGradient id={`${uid}-railGrad`}>
 <stop offset="0" stopColor="#00F0FF"/><stop offset=".45" stopColor="#FF007F"/><stop offset="1" stopColor="#FF6B00"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-railBackGrad">
+<linearGradient id={`${uid}-railBackGrad`}>
 <stop offset="0" stopColor="#0369A1"/><stop offset=".5" stopColor="#9D174D"/><stop offset="1" stopColor="#C2410C"/>
 </linearGradient>
-<linearGradient id="agentic-3d-cart-handleGrad">
+<linearGradient id={`${uid}-handleGrad`}>
 <stop offset="0" stopColor="#00F0FF"/><stop offset=".6" stopColor="#3B82F6"/><stop offset="1" stopColor="#8B5CF6"/>
 </linearGradient>
 </defs>
-<g clipPath="url(#agentic-3d-cart-badgeClip)">
+<g clipPath={`url(#${uid}-badgeClip)`}>
 <rect width="500" height="500" fill="#07091E"/>
 <g fill="#0D152E">
 <polygon points="0,480 0,420 460,0 520,0" opacity=".6"/>
@@ -88,11 +91,11 @@ export const AgenticCommerceLogo = ({
 {/* LAYER 3: 3D V-Frame Undercarriage & Perspective Cylinder Wheels */}
 <g>
 {/* Far-Side Secondary V-Rail */}
-<line x1="220" y1="325" x2="380" y2="355" stroke="url(#agentic-3d-cart-railBackGrad)" strokeWidth="9" strokeLinecap="round"/>
+<line x1="220" y1="325" x2="380" y2="355" stroke={`url(#${uid}-railBackGrad)`} strokeWidth="9" strokeLinecap="round"/>
 {/* Rear Upright from basket to rail */}
-<line x1="180" y1="290" x2="165" y2="345" stroke="url(#agentic-3d-cart-railGrad)" strokeWidth="13" strokeLinecap="round"/>
+<line x1="180" y1="290" x2="165" y2="345" stroke={`url(#${uid}-railGrad)`} strokeWidth="13" strokeLinecap="round"/>
 {/* Foreground Lower Rail (Open Cantilever at front: no vertical pole!) */}
-<line x1="165" y1="345" x2="380" y2="355" stroke="url(#agentic-3d-cart-railGrad)" strokeWidth="14" strokeLinecap="round"/>
+<line x1="165" y1="345" x2="380" y2="355" stroke={`url(#${uid}-railGrad)`} strokeWidth="14" strokeLinecap="round"/>
 
 {/* Caster Forks */}
 <polygon points="160,342 175,378 185,342" fill="#1E293B" stroke="#00F0FF" strokeWidth="2.5" strokeLinejoin="round"/>
@@ -124,11 +127,11 @@ export const AgenticCommerceLogo = ({
 {/* LAYER 4: 3D Basket Body & Dual-Layer Perspective Grille */}
 <g strokeLinejoin="round">
 {/* Basket Faces Solid Base */}
-<polygon points="150,140 340,110 315,275 180,290" fill="url(#agentic-3d-cart-sideWallFill)"/>
-<polygon points="340,110 425,135 395,290 315,275" fill="url(#agentic-3d-cart-frontFaceFill)"/>
+<polygon points="150,140 340,110 315,275 180,290" fill={`url(#${uid}-sideWallFill)`}/>
+<polygon points="340,110 425,135 395,290 315,275" fill={`url(#${uid}-frontFaceFill)`}/>
 
 {/* Grille Layer 1: Dark Back-Wall Depth Slats (Opposing Slant down-left) */}
-<g stroke="url(#agentic-3d-cart-slatBackGrad)" strokeWidth="7" strokeLinecap="round" opacity=".85">
+<g stroke={`url(#${uid}-slatBackGrad)`} strokeWidth="7" strokeLinecap="round" opacity=".85">
 <line x1="200" y1="132" x2="170" y2="285"/>
 <line x1="235" y1="126" x2="205" y2="281"/>
 <line x1="270" y1="121" x2="240" y2="277"/>
@@ -137,7 +140,7 @@ export const AgenticCommerceLogo = ({
 </g>
 
 {/* Grille Layer 2: Bright Foreground Slats (Slanting down-right) */}
-<g stroke="url(#agentic-3d-cart-slatForeGrad)" strokeWidth="8" strokeLinecap="round">
+<g stroke={`url(#${uid}-slatForeGrad)`} strokeWidth="8" strokeLinecap="round">
 <line x1="185" y1="134" x2="205" y2="287"/>
 <line x1="222" y1="128" x2="232" y2="284"/>
 <line x1="260" y1="122" x2="258" y2="281"/>
@@ -151,33 +154,33 @@ export const AgenticCommerceLogo = ({
 {/* 2 Solid Thick Horizontal Cross-Rails (Dividing Basket into 3 Rows) */}
 <g strokeLinecap="round">
 {/* Row 1 Cross-Rails */}
-<line x1="158" y1="190" x2="332" y2="165" stroke="url(#agentic-3d-cart-sideBevelGrad)" strokeWidth="9"/>
-<line x1="332" y1="165" x2="415" y2="187" stroke="url(#agentic-3d-cart-sideBevelGrad)" strokeWidth="9"/>
+<line x1="158" y1="190" x2="332" y2="165" stroke={`url(#${uid}-sideBevelGrad)`} strokeWidth="9"/>
+<line x1="332" y1="165" x2="415" y2="187" stroke={`url(#${uid}-sideBevelGrad)`} strokeWidth="9"/>
 {/* Row 2 Cross-Rails */}
-<line x1="169" y1="240" x2="323" y2="220" stroke="url(#agentic-3d-cart-sideBevelGrad)" strokeWidth="9"/>
-<line x1="323" y1="220" x2="405" y2="242" stroke="url(#agentic-3d-cart-sideBevelGrad)" strokeWidth="9"/>
+<line x1="169" y1="240" x2="323" y2="220" stroke={`url(#${uid}-sideBevelGrad)`} strokeWidth="9"/>
+<line x1="323" y1="220" x2="405" y2="242" stroke={`url(#${uid}-sideBevelGrad)`} strokeWidth="9"/>
 </g>
 
 {/* 3D-Beveled Outer Beams (14px-18px Thick Polygons) */}
 {/* Side Top Rim */}
-<polygon points="144,136 342,104 340,116 148,146" fill="url(#agentic-3d-cart-topBevelGrad)"/>
+<polygon points="144,136 342,104 340,116 148,146" fill={`url(#${uid}-topBevelGrad)`}/>
 {/* Front Top Rim */}
-<polygon points="342,104 429,129 423,139 340,116" fill="url(#agentic-3d-cart-sideBevelGrad)"/>
+<polygon points="342,104 429,129 423,139 340,116" fill={`url(#${uid}-sideBevelGrad)`}/>
 {/* Side Bottom Rim */}
-<polygon points="176,284 316,269 314,281 182,296" fill="url(#agentic-3d-cart-sideBevelGrad)"/>
+<polygon points="176,284 316,269 314,281 182,296" fill={`url(#${uid}-sideBevelGrad)`}/>
 {/* Front Bottom Rim (Cantilevered: no downward pole!) */}
-<polygon points="316,269 397,284 393,296 314,281" fill="url(#agentic-3d-cart-sideBevelGrad)"/>
+<polygon points="316,269 397,284 393,296 314,281" fill={`url(#${uid}-sideBevelGrad)`}/>
 {/* Rear Spine Vertical Beam */}
-<polygon points="144,136 156,140 186,294 176,290" fill="url(#agentic-3d-cart-topBevelGrad)"/>
+<polygon points="144,136 156,140 186,294 176,290" fill={`url(#${uid}-topBevelGrad)`}/>
 {/* Front Prow Vertical Corner Beam */}
-<polygon points="423,137 431,135 401,294 393,290" fill="url(#agentic-3d-cart-sideBevelGrad)"/>
+<polygon points="423,137 431,135 401,294 393,290" fill={`url(#${uid}-sideBevelGrad)`}/>
 {/* Center Seam Bevel */}
-<polygon points="337,112 343,110 318,277 312,275" fill="url(#agentic-3d-cart-topBevelGrad)"/>
+<polygon points="337,112 343,110 318,277 312,275" fill={`url(#${uid}-topBevelGrad)`}/>
 </g>
 
 {/* LAYER 5: Integrated Aerodynamic Rear Handle Loop */}
 <g strokeLinecap="round">
-<path d="M 152 142 C 130 138 112 132 112 145 C 112 160 135 178 160 195" fill="none" stroke="url(#agentic-3d-cart-handleGrad)" strokeWidth="14"/>
+<path d="M 152 142 C 130 138 112 132 112 145 C 112 160 135 178 160 195" fill="none" stroke={`url(#${uid}-handleGrad)`} strokeWidth="14"/>
 <path d="M 150 140 C 132 136 116 132 116 144 C 116 156 136 173 158 190" fill="none" stroke="#FFFFFF" strokeWidth="3.5" opacity=".85"/>
 </g>
 
@@ -197,4 +200,5 @@ export const AgenticCommerceLogo = ({
 <polygon points="442,300 452,298 445,305 435,306" fill="#FFFFFF"/>
 </g>
   </svg>
-);
+  );
+};

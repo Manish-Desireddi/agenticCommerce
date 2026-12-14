@@ -1,5 +1,6 @@
 "use client";
 
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import React, { useEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
@@ -179,22 +180,13 @@ function DiagramLightbox({
 }) {
   const [zoom, setZoom] = useState<number>(1.5);
 
+  useBodyScrollLock(true);
   useEffect(() => {
-    const origBodyOverflow = document.body.style.overflow;
-    const origDocOverflow = document.documentElement.style.overflow;
-    document.body.style.overflow = 'hidden';
-    document.documentElement.style.overflow = 'hidden';
-
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') onClose();
     };
     window.addEventListener('keydown', handleKeyDown);
-
-    return () => {
-      document.body.style.overflow = origBodyOverflow || '';
-      document.documentElement.style.overflow = origDocOverflow || '';
-      window.removeEventListener('keydown', handleKeyDown);
-    };
+    return () => window.removeEventListener('keydown', handleKeyDown);
   }, [onClose]);
 
   if (typeof document === 'undefined') return null;
@@ -343,7 +335,7 @@ sequenceDiagram
 
   const inferenceRoutingDagDiagram = `
 flowchart LR
-    Q["User Query"] --> IR["Intent Router (<1ms)"]
+    Q["User Query"] --> IR["Intent Router (fast path)"]
     IR --> MEM["3-Tier Memory"]
     MEM --> RET["Hybrid pgvector + FTS"]
     RET --> REACT["ReAct Tool Loop"]
@@ -387,8 +379,8 @@ flowchart LR
           <BreadcrumbNav items={[{ label: 'Documentation' }]} />
         
           <PageBanner
-            title="Enterprise AI Architecture Report (ARCH-SPEC-2026-V1)"
-            description="Production architectural specification, formal subsystem decomposition, and empirical benchmarks for the Agentic Commerce Engine. Details sub-millisecond intent triage, MCP JSON-RPC 2.0, Corrective RAG (CRAG), Two-Phase Sagas, and 3-Tier Multi-Modal Memory."
+            title="Architecture Overview (ARCH-SPEC-2026-V1)"
+            description="How this demo is built: intent triage, MCP JSON-RPC 2.0, Corrective RAG (CRAG), two-phase sagas and tiered memory. Figures marked as targets are design goals, not guarantees."
             badgeText="ARCH-SPEC-2026-V1"
             BadgeIcon={BookOpen}
           />
@@ -403,12 +395,12 @@ flowchart LR
                     <span>Engine Telemetry & SLA Compliance</span>
                     <span className="text-xs font-mono font-normal text-[#71717A]">| Doc ID: ARCH-SPEC-2026-V1</span>
                   </h3>
-                  <p className="text-xs text-[#71717A]">Target SLAs: &lt;1ms Triage, &lt;250ms Vector RAG, &lt;250MB Steady-State RSS, 100% Idempotent S2S</p>
+                  <p className="text-xs text-[#71717A]">Design targets (not measured guarantees): fast intent triage, &lt;250ms vector retrieval, idempotent server-to-server calls</p>
                 </div>
               </div>
               <div className="flex items-center gap-2">
                 <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-semibold bg-[#059669] text-white font-bold border-transparent">
-                  {telemetry?.status || "OPERATIONAL"}
+                  {telemetry?.status || "NO DATA"}
                 </span>
                 <button
                   onClick={fetchTelemetry}
@@ -461,7 +453,7 @@ flowchart LR
                   <h2 className="text-lg font-bold text-blade-text-primary">
                     Section 1.0: Executive Architecture Summary & Core Engine Principles
                   </h2>
-                  <span className="text-xs font-mono text-[#71717A]">Production Reliability, Single-Polarity Dark Surfaces & Fail-Closed Distributed Guarantees</span>
+                  <span className="text-xs font-mono text-[#71717A]">Reliability design, single-polarity dark surfaces and fail-closed guarantees</span>
                 </div>
               </div>
               <div className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed space-y-3 font-sans">

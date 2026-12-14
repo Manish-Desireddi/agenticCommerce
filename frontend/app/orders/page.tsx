@@ -62,8 +62,9 @@ export default function OrdersPage() {
   const [error, setError] = useState<string | null>(null);
   const [selectedInvoiceId, setSelectedInvoiceId] = useState<string | null>(null);
 
-  const fetchOrders = async () => {
-    setIsLoading(true);
+  const fetchOrders = async (silent?: unknown) => {
+    const quiet = silent === true;
+    if (!quiet) setIsLoading(true);
     setError(null);
     try {
       const res = await authFetch('/orders');
@@ -86,6 +87,14 @@ export default function OrdersPage() {
     fetchOrders();
   }, [user]);
 
+  // Delivery runs on a compressed demo clock; refresh while anything is still in flight so status changes show up.
+  const hasInFlight = orders.some((o) => ['PROCESSING', 'SHIPPED', 'OUT_FOR_DELIVERY'].includes((o.delivery_status || '').toUpperCase()));
+  useEffect(() => {
+    if (!hasInFlight) return;
+    const timer = setInterval(() => fetchOrders(true), 15000);
+    return () => clearInterval(timer);
+  }, [hasInFlight]);
+
   const getStatusBadge = (status: string) => {
     const s = (status || '').toUpperCase();
     if (s === 'DELIVERED' || s === 'PAID') {
@@ -95,10 +104,10 @@ export default function OrdersPage() {
         </span>
       );
     }
-    if (s === 'IN_TRANSIT') {
+    if (s === 'IN_TRANSIT' || s === 'SHIPPED' || s === 'OUT_FOR_DELIVERY') {
       return (
         <span className="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-[4px] text-[11px] font-mono bg-[#D97706] text-white font-bold border border-transparent">
-          <Truck className="w-3 h-3 text-white" /> In Transit
+          <Truck className="w-3 h-3 text-white" /> {s === 'SHIPPED' ? 'Shipped' : s === 'OUT_FOR_DELIVERY' ? 'Out for Delivery' : 'In Transit'}
         </span>
       );
     }

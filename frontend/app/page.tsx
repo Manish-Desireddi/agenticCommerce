@@ -93,6 +93,7 @@ function AICommerceWorkbench() {
     initiateCheckout,
     cartCheckout,
     resetQuery,
+    cancelQuery,
     toggleCart,
     fetchAuditData,
     settlementOrder,
@@ -138,7 +139,8 @@ function AICommerceWorkbench() {
         <main className="flex-1 flex flex-col gap-6 p-4 sm:p-6 lg:p-8 w-full max-w-full overflow-hidden transition-all duration-300">
 
           {/* API Error Banner */}
-          {apiError && (
+          {/* Inference failures already show on their own turn with a working Retry; the banner is for other faults. */}
+          {apiError && apiError.code !== 'AGENT_INFERENCE_ERR' && (
             <ErrorState
               title="FastAPI Integration Alert"
               message={apiError.message}
@@ -168,6 +170,7 @@ function AICommerceWorkbench() {
             onAddToCart={addToCart}
             onCheckout={initiateCheckout}
             onResetQuery={resetQuery}
+            onCancelQuery={cancelQuery}
             modelProfile={modelProfile}
           />
 
@@ -283,15 +286,7 @@ function AICommerceWorkbench() {
         </main>
       </div>
 
-      {/* Cart Drawer */}
-      <CartDrawer
-        isOpen={isCartOpen}
-        onClose={() => toggleCart(false)}
-        items={cartItems}
-        onUpdateQuantity={updateCartQuantity}
-        onRemoveItem={removeCartItem}
-        onCheckout={cartCheckout}
-      />
+      {/* The cart drawer is mounted once, globally, in AppShell; a second copy here opened two drawers at once. */}
 
       {/* Telemetry HUD (fixed bottom-right, Debug Mode Only) */}
       {isDebugMode && <TelemetryHUD />}

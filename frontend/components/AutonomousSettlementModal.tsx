@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import {
   ShieldCheck,
@@ -46,6 +46,12 @@ interface SagaRollbackReceipt {
   compensatingActions: string[];
 }
 
+class SettlementCancelled extends Error {
+  constructor() {
+    super('Settlement cancelled by shopper');
+  }
+}
+
 export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps> = ({
   isOpen,
   onClose,
@@ -87,7 +93,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
   } | null>(null);
   const [walletBalance, setWalletBalance] = useState<number>(0);
   const [applyWalletCredit, setApplyWalletCredit] = useState<boolean>(false);
-  const [stepUpPin, setStepUpPin] = useState<string>("123456");
+  const [stepUpPin, setStepUpPin] = useState<string>("");
 
   useBodyScrollLock(isOpen);
 
@@ -121,7 +127,11 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
     };
   }, [stepUpRequired]);
 
+  // Set when the shopper cancels; the running settlement checks it between steps and stops before the next one.
+  const cancelledRef = useRef(false);
+
   const handleClose = () => {
+    cancelledRef.current = true;
     onClose();
   };
 
@@ -151,6 +161,10 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
       setCurrentStep(1);
       setStepStatuses({ 1: 'active', 2: 'pending', 3: 'pending', 4: 'pending' });
 
+      cancelledRef.current = false;
+      const stopIfCancelled = () => {
+        if (cancelledRef.current) throw new SettlementCancelled();
+      };
       let settlementOrderId: string | undefined;
       try {
         // Step 1: Inventory Lock
@@ -169,7 +183,8 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
 
         const shouldUseWallet = applyWalletCredit || Boolean((currentOrder as any).apply_store_credit);
 
-        const pinToSend = pin || (isStepUpAuthorized || bypassStepUp ? stepUpPin : undefined);
+        // After step-up, `pin` carries the server-issued step-up token, never the typed code.
+        const stepUpTokenToSend: string | undefined = (currentOrder as any).step_up_token || (bypassStepUp ? pin : undefined);
         let createRes = await authFetch('/commerce/create-order', {
           method: 'POST',
           body: JSON.stringify({
@@ -179,10 +194,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             negotiation_lease_id: (currentOrder as any).negotiation_lease_id || (currentOrder as any).negotiationLeaseId || undefined,
             quantity: (currentOrder as any).quantity || 1,
             apply_store_credit: shouldUseWallet,
-            step_up_verified: isStepUpAuthorized || bypassStepUp || Boolean((currentOrder as any).step_up_token),
-            hitl_confirmed: isStepUpAuthorized || bypassStepUp || Boolean((currentOrder as any).step_up_token),
-            step_up_pin: pinToSend,
-            step_up_token: (currentOrder as any).step_up_token || undefined,
+            step_up_token: stepUpTokenToSend,
             items: (currentOrder as any).items || undefined,
           }),
         });
@@ -204,6 +216,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         }
 
         const createData = await createRes.json();
+        stopIfCancelled();
         if (createData.status === 'STEP_UP_REQUIRED') {
           setStepUpRequired(true);
           setStepStatuses((prev) => ({ ...prev, 2: 'active' }));
@@ -239,6 +252,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           if (!createData.razorpay_order_id || !createData.razorpay_key_id) {
             throw new Error('Payment gateway order could not be created. No payment was taken.');
           }
+          stopIfCancelled();
           const gateway = await collectGatewayPayment({
             razorpayOrderId: createData.razorpay_order_id,
             keyId: createData.razorpay_key_id,
@@ -261,6 +275,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         setCurrentStep(4);
 
         // Step 4: Supabase PostgreSQL Ledger Settlement
+        stopIfCancelled();
         const verifyRes = await authFetch('/commerce/verify-payment', {
           method: 'POST',
           body: JSON.stringify({
@@ -275,10 +290,6 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             product_id: verifiedProductId,
             audit_id: auditId,
             apply_store_credit: shouldUseWallet,
-            step_up_verified: isStepUpAuthorized || bypassStepUp || Boolean((currentOrder as any).step_up_token),
-            hitl_confirmed: isStepUpAuthorized || bypassStepUp || Boolean((currentOrder as any).step_up_token),
-            step_up_pin: pinToSend,
-            step_up_token: (currentOrder as any).step_up_token || undefined,
           }),
         });
 
@@ -300,6 +311,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           await onSuccess(settledPaymentId, finalOrderId, finalSignature);
         }
       } catch (err: any) {
+        if (err instanceof SettlementCancelled) return;
         let failedStepNum = currentStep;
         let failedStepName =
           currentStep === 1
@@ -393,10 +405,26 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
     executeAutonomousSettlement(false);
   }, [isOpen]);
 
-  const handleAuthorizeStepUp = () => {
-    setIsStepUpAuthorized(true);
-    setStepUpRequired(false);
-    executeAutonomousSettlement(true, stepUpPin);
+  const handleAuthorizeStepUp = async () => {
+    if (stepUpPin.length < 6) {
+      toast.error('Enter the 6-digit code first');
+      return;
+    }
+    try {
+      const res = await authFetch('/commerce/stepup/verify-otp', {
+        method: 'POST',
+        body: JSON.stringify({ otp: stepUpPin, order_ref: currentOrder.order_id || 'stepup' }),
+      });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok || !data.step_up_token) {
+        throw new Error(data.detail || 'Invalid or expired verification code.');
+      }
+      setIsStepUpAuthorized(true);
+      setStepUpRequired(false);
+      executeAutonomousSettlement(true, data.step_up_token);
+    } catch (e: any) {
+      toast.error(e?.message || 'Step-up verification failed');
+    }
   };
 
   const [mounted, setMounted] = useState(false);
@@ -579,7 +607,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
                     maxLength={6}
                     value={stepUpPin}
                     onChange={(e) => setStepUpPin(e.target.value.replace(/\D/g, ''))}
-                    placeholder="123456"
+                    placeholder="6-digit code"
                     className="w-28 min-h-[44px] px-2.5 py-1.5 text-xs font-mono font-bold tracking-widest text-center bg-[#0A0A0A] border border-[#27272A] rounded focus:outline-none focus:ring-1 focus:ring-[#0052FF] text-[#FAFAFA]"
                   />
                   <button
@@ -609,7 +637,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
                 onClick={handleAuthorizeStepUp}
                 className="tap-target-44 min-h-[44px] flex-1 py-2.5 px-4 rounded-[4px] bg-[#0052FF] hover:bg-[#0043D1] active:bg-[#0035A8] text-white text-xs font-bold transition-colors cursor-pointer"
               >
-                Authorize Step-Up with PIN
+                Verify Code and Authorize
               </button>
               <button
                 onClick={onClose}
@@ -684,7 +712,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             <div className="w-full space-y-3">
               <div className="flex items-center gap-2 text-xs text-rose-300 font-semibold font-mono bg-[#DC2626] border border-rose-800 px-3 py-2 rounded-[5px]">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span className="text-[11px]">Settlement halted: transaction fully compensated</span>
+                <span className="text-[11px]">{sagaReceipt ? 'Settlement halted: the server rolled back the steps it had completed' : 'Settlement stopped before completion'}</span>
               </div>
               <div className="grid grid-cols-2 gap-3 w-full">
                 <button

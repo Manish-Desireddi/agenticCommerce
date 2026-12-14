@@ -51,6 +51,7 @@ export default function ProfilePage() {
   const { setSingleLimitInr, setDailyCapInr } = useConfig();
   const [profile, setProfile] = useState<ProfileData | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
 
   // Form states
@@ -75,6 +76,7 @@ export default function ProfilePage() {
       return;
     }
 
+    setLoadError(null);
     try {
       const res = await authFetch('/auth/profile');
       if (res.ok) {
@@ -105,8 +107,9 @@ export default function ProfilePage() {
         setDailyCap(data.daily_cap_inr);
         setSingleLimitInr(data.single_limit_inr);
         setDailyCapInr(data.daily_cap_inr);
-      } else if (user) {
-        setFullName(user.full_name || 'Agentic Shopper');
+      } else {
+        setLoadError(res.status === 429 ? 'The server is busy. Please retry in a moment.' : `Could not load your profile (HTTP ${res.status}).`);
+        if (user) setFullName(user.full_name || 'Agentic Shopper');
       }
 
       // Guard mandates hydration
@@ -122,6 +125,7 @@ export default function ProfilePage() {
       }
     } catch (err) {
       console.warn('[ProfilePage] Failed to fetch profile:', err);
+      setLoadError('Could not reach the server. Check your connection and retry.');
     } finally {
       setIsLoading(false);
     }
@@ -144,7 +148,6 @@ export default function ProfilePage() {
       };
       if (openRouterKey.trim()) {
         payload.openrouter_api_key = openRouterKey.trim();
-        localStorage.setItem('agentic_openrouter_key', openRouterKey.trim());
       }
 
       const res = await authFetch('/auth/profile', {
@@ -242,6 +245,14 @@ export default function ProfilePage() {
         </div>
       ) : (
         <form onSubmit={handleSave} className="space-y-6">
+          {loadError && (
+            <div role="alert" className="flex items-center justify-between gap-3 rounded-lg border border-[#DC2626] bg-[#1E1E1E] px-4 py-3 text-xs text-[#FAFAFA]">
+              <span>{loadError} Saved values below may be out of date.</span>
+              <button type="button" onClick={() => { setIsLoading(true); fetchProfile(); }} className="shrink-0 rounded-md border border-[#27272A] bg-[#141414] px-3 py-1.5 font-semibold hover:bg-[#262626] cursor-pointer">
+                Retry
+              </button>
+            </div>
+          )}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
             {/* Identity & Contact Card */}
             <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 space-y-4">

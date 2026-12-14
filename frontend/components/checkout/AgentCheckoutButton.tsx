@@ -1,5 +1,7 @@
 "use client";
 
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -34,19 +36,8 @@ export function AgentCheckoutButton({
   const catLower = (category || '').toLowerCase();
   const isPerishable = ['dairy', 'bakery', 'groceries', 'food', 'beverages'].includes(catLower);
 
-  useEffect(() => {
-    if (isNegotiatorOpen) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    };
-  }, [isNegotiatorOpen]);
+  useBodyScrollLock(isNegotiatorOpen);
+  const negotiatorDialogRef = useDialogA11y<HTMLDivElement>(isNegotiatorOpen, () => setIsNegotiatorOpen(false));
 
   const handleAddToCart = () => {
     addToCart({
@@ -91,7 +82,7 @@ export function AgentCheckoutButton({
           className="tap-target-44 min-h-[44px] h-10 w-full px-4 bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] text-xs sm:text-sm font-bold rounded-md text-center transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
         >
           <CalendarClock className="w-4 h-4 text-[#0052FF] shrink-0" />
-          <span>Subscribe &amp; Save (-10% Recurring Mandate)</span>
+          <span>Subscribe &amp; Save 10%</span>
         </button>
       ) : (
         <button
@@ -131,6 +122,8 @@ export function AgentCheckoutButton({
           onClick={() => setIsNegotiatorOpen(false)}
           role="dialog"
           aria-modal="true"
+          aria-label={`Negotiate price for ${productTitle}`}
+          ref={negotiatorDialogRef}
         >
           <div
             className="w-full max-w-lg"

@@ -45,7 +45,7 @@ export const OnboardingFlow: React.FC = () => {
   const { singleLimitInr, dailyCapInr, catalogTotalCount } = useConfig();
   const singleLimit = singleLimitInr || 250000;
   const dailyCap = dailyCapInr || 500000;
-  const totalCountDisplay = catalogTotalCount ? catalogTotalCount.toLocaleString('en-IN') : '10,032';
+  const totalCountDisplay = catalogTotalCount ? catalogTotalCount.toLocaleString('en-IN') : '…';
 
   React.useEffect(() => {
     setIsMounted(true);
@@ -118,7 +118,7 @@ export const OnboardingFlow: React.FC = () => {
               Core Engine <span className="text-blade-primary-accent">Workflows</span>
             </h2>
             <p className="text-[#A1A1AA] max-w-2xl mx-auto text-sm leading-relaxed">
-              Each stage is wired end-to-end to our live cloud infrastructure. Select any scenario below to inject real payloads into the running engine.
+              Each stage runs against the live backend. Pick a scenario below to send a real request.
             </p>
           </div>
 
@@ -227,7 +227,7 @@ export const OnboardingFlow: React.FC = () => {
                     Milestone-Safe Split Payments
                   </h3>
                   <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-                    Pay in up to 3 milestone tranches for orders up to ₹40,000, or check out instantly with your store credit wallet. Every order includes GST breakdowns and digital receipts.
+                    Pay in up to 3 milestone tranches for orders up to ₹40,000, or pay from your store credit wallet. Every order includes GST breakdowns and digital receipts.
                   </p>
                 </div>
                 <div className="space-y-2 pt-2 border-t border-[#27272A]">

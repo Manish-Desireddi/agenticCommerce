@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { useAuth, UserRole } from '@/context/AuthContext';
 import { ShieldCheck, User, ArrowRight, Lock, Mail, Loader2 } from 'lucide-react';
@@ -13,8 +13,15 @@ export default function LoginPage() {
   const [mode, setMode] = useState<'signin' | 'signup'>('signin');
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
+  const [confirmPassword, setConfirmPassword] = useState('');
+  const [acceptedTerms, setAcceptedTerms] = useState(false);
   const [role, setRole] = useState<UserRole>('shopper');
   const [isSubmitting, setIsSubmitting] = useState(false);
+
+  // A signed-in account has nothing to do on the sign-in page; guests may still upgrade to a real account here.
+  useEffect(() => {
+    if (user && !String(user.id || '').startsWith('usr_guest_')) router.replace('/');
+  }, [user, router]);
 
   const handleGuestLogin = async () => {
     setIsSubmitting(true);
@@ -35,6 +42,20 @@ export default function LoginPage() {
     if (!email || !password) {
       toast.error('Please enter email and password');
       return;
+    }
+    if (mode === 'signup') {
+      if (password.length < 8 || !/[A-Za-z]/.test(password) || !/\d/.test(password)) {
+        toast.error('Use at least 8 characters with a letter and a number.');
+        return;
+      }
+      if (password !== confirmPassword) {
+        toast.error('The two passwords do not match.');
+        return;
+      }
+      if (!acceptedTerms) {
+        toast.error('Please accept the Terms and Privacy Policy to create an account.');
+        return;
+      }
     }
 
     setIsSubmitting(true);
@@ -112,13 +133,15 @@ export default function LoginPage() {
         {/* Email & Password Form */}
         <form onSubmit={handleSubmit} className="space-y-4 relative z-10">
           <div>
-            <label className="block text-xs font-mono text-blade-text-secondary uppercase tracking-wider mb-1.5">
+            <label htmlFor="login-email" className="block text-xs font-mono text-blade-text-secondary uppercase tracking-wider mb-1.5">
               Email Address
             </label>
             <div className="relative">
               <Mail className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blade-text-muted" />
               <input
+                id="login-email"
                 type="email"
+                autoComplete="email"
                 value={email}
                 onChange={(e) => setEmail(e.target.value)}
                 placeholder="name@example.com"
@@ -129,13 +152,16 @@ export default function LoginPage() {
           </div>
 
           <div>
-            <label className="block text-xs font-mono text-blade-text-secondary uppercase tracking-wider mb-1.5">
+            <label htmlFor="login-password" className="block text-xs font-mono text-blade-text-secondary uppercase tracking-wider mb-1.5">
               Password
             </label>
             <div className="relative">
               <Lock className="w-4 h-4 absolute left-3.5 top-1/2 -translate-y-1/2 text-blade-text-muted" />
               <input
+                id="login-password"
                 type="password"
+                autoComplete={mode === 'signin' ? 'current-password' : 'new-password'}
+                minLength={mode === 'signup' ? 8 : undefined}
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 placeholder="••••••••••••"
@@ -144,6 +170,39 @@ export default function LoginPage() {
               />
             </div>
           </div>
+
+          {mode === 'signup' && (
+            <>
+              <div>
+                <label htmlFor="login-confirm" className="block text-xs font-mono text-blade-text-secondary uppercase tracking-wider mb-1.5">
+                  Confirm Password
+                </label>
+                <input
+                  id="login-confirm"
+                  type="password"
+                  autoComplete="new-password"
+                  value={confirmPassword}
+                  onChange={(e) => setConfirmPassword(e.target.value)}
+                  required
+                  className="w-full px-4 py-2.5 bg-[#1E1E1E] border border-[#27272A] rounded-xl text-sm text-blade-text-primary focus:outline-none focus:border-blade-primary-accent focus:ring-1 focus:ring-blade-primary-accent transition-colors"
+                />
+                <p className="mt-1 text-[11px] text-blade-text-muted">At least 8 characters, with a letter and a number.</p>
+              </div>
+              <label className="flex items-start gap-2 text-xs text-blade-text-secondary cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={acceptedTerms}
+                  onChange={(e) => setAcceptedTerms(e.target.checked)}
+                  className="mt-0.5 accent-[#0052FF] w-4 h-4"
+                />
+                <span>
+                  I agree to the <a href="/terms" className="underline text-blade-primary-accent">Terms</a> and{' '}
+                  <a href="/privacy" className="underline text-blade-primary-accent">Privacy Policy</a>. This is a demo
+                  storefront; no real orders or payments are made.
+                </span>
+              </label>
+            </>
+          )}
 
           <button
             type="submit"

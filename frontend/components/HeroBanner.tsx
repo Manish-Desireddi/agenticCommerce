@@ -21,7 +21,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 }) => {
   const { config, catalogTotalCount } = useConfig();
   const { snapshot } = useTelemetry(true);
-  const [skuCount, setSkuCount] = useState<number>(totalCatalogCount || catalogTotalCount || 10032);
+  const [skuCount, setSkuCount] = useState<number>(totalCatalogCount || catalogTotalCount || 0);
   const [isBusy, setIsBusy] = useState<boolean>(isLoading);
 
   useEffect(() => {
@@ -47,20 +47,6 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
 
   const effectiveLoading = isLoading || isBusy;
 
-  useEffect(() => {
-    let isMounted = true;
-    fetch(getApiEndpoint('/commerce/catalog/count'))
-      .then(res => res.json())
-      .then(data => {
-        if (isMounted && (data?.in_stock_sku_count || data?.count)) {
-          setSkuCount(Number(data.in_stock_sku_count || data.count));
-        }
-      })
-      .catch(() => { });
-    return () => {
-      isMounted = false;
-    };
-  }, []);
   const quickPrompts = [
     { label: 'Wrogn Slim Denim + Combos', query: 'Show Wrogn slim fit denim and frequently bought with items' },
     { label: 'A2 Cow Milk 10-Min Delivery', query: 'A2 cow milk 10 minute delivery' },
@@ -77,7 +63,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             Agentic Commerce Engine
           </h1>
           <p className="text-xs sm:text-sm text-blade-text-muted leading-relaxed max-w-2xl font-normal">
-            Shop {skuCount ? Number(skuCount).toLocaleString('en-IN') : '10,032'} manufacturer-sourced products. Negotiate volume discounts, split a purchase into three payments, and get a clear answer on returns.
+            Shop {skuCount ? Number(skuCount).toLocaleString('en-IN') : '…'} manufacturer-sourced products. Negotiate volume discounts, split a purchase into three payments, and get a clear answer on returns.
           </p>
         </div>
 
@@ -102,7 +88,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               <span className="hidden sm:inline">Verified Catalog</span>
             </span>
             <span className="text-base sm:text-lg font-black text-blade-text-primary font-mono tabular-nums flex items-center">
-              {skuCount ? Number(skuCount).toLocaleString('en-IN') : '10,032'} Products
+              {skuCount ? Number(skuCount).toLocaleString('en-IN') : '…'} Products
             </span>
             <span className="text-[10px] text-[#A1A1AA] font-mono font-medium truncate">
               <span className="sm:hidden">Verified Brands</span>
@@ -119,7 +105,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             <span className="text-base sm:text-lg font-black text-blade-text-primary font-mono tabular-nums">Smart Matching</span>
             <span className="text-[10px] text-[#A1A1AA] font-mono font-medium truncate">
               <span className="sm:hidden">Hybrid Search</span>
-              <span className="hidden sm:inline">&lt;1ms Instant Query Engine</span>
+              <span className="hidden sm:inline">Instant search</span>
             </span>
           </div>
 

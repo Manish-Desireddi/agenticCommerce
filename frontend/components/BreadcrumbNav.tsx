@@ -21,7 +21,7 @@ export const BreadcrumbNav: React.FC<BreadcrumbNavProps> = ({ items, className =
         <li className="flex items-center">
           <Link
             href="/"
-            className="flex items-center gap-1 hover:text-blade-primary-accent transition-colors"
+            className="flex items-center gap-1 p-1.5 -m-1.5 hover:text-blade-primary-accent transition-colors"
             title="Home"
           >
             <Home className="w-3.5 h-3.5" />

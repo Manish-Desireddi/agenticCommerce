@@ -32,6 +32,8 @@ export interface WorkbenchTurn {
   timestamp: number;
 }
 
+// Past this the shopper gets a retryable error instead of an endless spinner.
+const CHAT_TIMEOUT_MS = 60_000;
 const DEFAULT_MODEL_PROFILE = 'OpenRouter Cloud LLM';
 const DEFAULT_ROUTING_STRATEGY = 'Dynamic ReAct Tool-Calling Multi-Agent Swarm';
 
@@ -251,6 +253,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
   });
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
+  const abortRef = useRef<AbortController | null>(null);
   const [currentQuery, setCurrentQuery] = useState('');
   const [hasSearched, setHasSearched] = useState<boolean>(() => {
     if (typeof window !== 'undefined') {
@@ -350,6 +353,15 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
       }
       lastExecutedQueryRef.current = { query: trimmedQuery, timestamp: now };
 
+      // A retry replaces the failed attempt instead of stacking another error card under it.
+      const failedTurnIds = turns.filter((t) => t.status === 'error' && t.userQuery === trimmedQuery).map((t) => t.turnId);
+      if (failedTurnIds.length > 0) {
+        setTurns((prev) => prev.filter((t) => !failedTurnIds.includes(t.turnId)));
+        setFeedCards((prev) => prev.filter((c) => !failedTurnIds.some((id) => c.id === `user_${id}` || c.id.endsWith(id))));
+      }
+
+      const controller = new AbortController();
+      abortRef.current = controller;
       const turnId = generateId();
       setIsLoading(true);
       if (typeof window !== 'undefined') {
@@ -400,14 +412,16 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
 
         const res = await authFetch('/commerce/chat', {
           method: 'POST',
+          signal: controller.signal,
+          timeoutMs: CHAT_TIMEOUT_MS,
+          // Every attempt is a fresh request; the default body-hash key would replay a failed answer on Retry.
+          headers: { 'X-Idempotency-Key': generateId() },
           body: JSON.stringify({
             query: trimmedQuery,
             action,
             session_id: sessionId,
             seen_product_ids: seenIdsList,
             conversation_history: historyPayload,
-            customer_email: 'buyer.agent@example.com',
-            customer_phone: '+919876543210',
           }),
         });
 
@@ -424,9 +438,15 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         }
 
         if (res.status === 403) {
-          triggerSecurityModal('permission_denied', 'Transaction Policy Boundary', 'Execution halted by autonomous transaction gating rules.');
+          const body = await res.json().catch(() => ({}));
+          const detail = String(body?.detail || '');
+          // Only a spend-policy block is a "transaction boundary"; any other 403 is an access error.
+          const isSpendPolicy = /limit|spend|cap|gating|threshold|step-up/i.test(detail);
+          if (isSpendPolicy) {
+            triggerSecurityModal('permission_denied', 'Transaction Policy Boundary', detail || 'Execution halted by autonomous transaction gating rules.');
+          }
           setTurns((prev) =>
-            prev.map((t) => (t.turnId === turnId ? { ...t, status: 'error', synthesis: 'Execution halted by policy gating' } : t))
+            prev.map((t) => (t.turnId === turnId ? { ...t, status: 'error', synthesis: detail || 'You do not have access to this action.' } : t))
           );
           setIsLoading(false);
           return;
@@ -455,7 +475,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         });
 
         const isRefused = Boolean(data.refused_out_of_catalog || output.refused_out_of_catalog || recs.length === 0);
-        const resolvedGraph = output.knowledge_graph || output.graph || (isRefused ? { status: 'empty', nodes: [], edges: [], message: '0 Entities Matched — Out of Catalog Scope' } : undefined);
+        const resolvedGraph = output.knowledge_graph || output.graph || (isRefused ? { status: 'empty', nodes: [], edges: [], message: '0 entities matched: out of catalog scope' } : undefined);
 
         const detectedOrderId = trimmedQuery.match(/\b(ord_[a-zA-Z0-9_-]+)\b/i)?.[1];
         const resolvedOrderTelemetry = output.order_telemetry || output.order || (detectedOrderId ? {
@@ -530,9 +550,18 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
 
         // Razorpay checkout modal is strictly gated behind user clicking 'Pay Now' in InlineCheckoutWidget
       } catch (err: unknown) {
+        const errName = (err as { name?: string })?.name;
+        if (errName === 'AbortError') {
+          // Cancelled by the shopper: drop the half-made turn quietly.
+          setTurns((prev) => prev.filter((t) => t.turnId !== turnId));
+          setFeedCards((prev) => prev.filter((c) => c.id !== `user_${turnId}`));
+          return;
+        }
         captureException(err, { query: trimmedQuery, turnId });
         const message =
-          err instanceof Error ? err.message : 'An error occurred during multi-agent inference.';
+          errName === 'TimeoutError'
+            ? 'The assistant took too long to respond. Please try again.'
+            : err instanceof Error ? err.message : 'An error occurred during multi-agent inference.';
         setApiError({
           message,
           code: 'AGENT_INFERENCE_ERR',
@@ -550,6 +579,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
           )
         );
       } finally {
+        if (abortRef.current === controller) abortRef.current = null;
         setIsLoading(false);
         if (typeof window !== 'undefined') {
           window.sessionStorage?.removeItem('agentic_workbench_inflight_query');
@@ -557,7 +587,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         }
       }
     },
-    [sessionId, fetchAuditData, onSubagentsUpdate, triggerSecurityModal, isLoading]
+    [sessionId, fetchAuditData, onSubagentsUpdate, triggerSecurityModal, isLoading, turns]
   );
 
   useEffect(() => {
@@ -672,7 +702,13 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     }
   }, [executeQuery, isLoading]);
 
+  const cancelQuery = useCallback(() => {
+    abortRef.current?.abort(new DOMException('Cancelled by shopper', 'AbortError'));
+  }, []);
+
   const resetQuery = useCallback(() => {
+    abortRef.current?.abort(new DOMException('Cancelled by shopper', 'AbortError'));
+    setApiError(null);
     setCurrentQuery('');
     setHasSearched(false);
     setTurns([]);
@@ -694,6 +730,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     apiError,
     setApiError,
     executeQuery,
+    cancelQuery,
     resetQuery,
     handleNegotiationDealAccepted,
     fetchAuditData,

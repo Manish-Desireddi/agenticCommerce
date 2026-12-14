@@ -4,7 +4,7 @@ import { PageBanner } from '@/components/PageBanner';
 import { ShieldCheck, Lock, Eye, Database, FileText } from 'lucide-react';
 
 export const metadata: Metadata = {
-  title: 'Privacy Policy | Agentic Commerce Engine',
+  title: 'Privacy Policy',
   description: 'Enterprise privacy and data governance framework adhering strictly to GDPR, India DPDP Act 2023, and cryptographic transactional audit logging standards.',
   alternates: {
     canonical: 'https://agentic-commerce-server.vercel.app/privacy',

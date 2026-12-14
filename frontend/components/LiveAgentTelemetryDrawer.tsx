@@ -22,6 +22,7 @@ import {
 import { motion, AnimatePresence } from 'framer-motion';
 import { getApiEndpoint, authFetch } from '@/utils/apiConfig';
 import { sharedA2AStream } from '@/utils/sharedA2AStream';
+import { useVisibleInterval } from '@/hooks/useVisibleInterval';
 
 interface LiveAgentTelemetryDrawerProps {
   isOpen: boolean;
@@ -65,11 +66,8 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
     }
   };
 
-  useEffect(() => {
-    fetchStats();
-    const interval = setInterval(fetchStats, 6000);
-    return () => clearInterval(interval);
-  }, []);
+  // Only poll while the drawer is actually open.
+  useVisibleInterval(fetchStats, 6000, isOpen);
 
   useEffect(() => {
     const unsubscribe = sharedA2AStream.subscribe((streamState) => {
@@ -198,7 +196,7 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
                   <Cpu className="w-6 h-6 text-slate-400 mb-2 animate-pulse" />
                   <span className="text-xs text-slate-400">Listening to real-time agent updates...</span>
                   <span className="text-[10px] text-slate-400 mt-1">
-                    Traces will appear dynamically during search, negotiation, checkout, and resolution.
+                    Traces appear here during search, negotiation, checkout and resolution.
                   </span>
                 </div>
               ) : (

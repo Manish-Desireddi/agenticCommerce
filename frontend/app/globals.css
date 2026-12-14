@@ -439,3 +439,14 @@ button:not(:disabled):active, [role="button"]:not([aria-disabled="true"]):active
   animation-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
+
+
+/* WCAG 2.2 target size (2.5.8): footer and cookie-banner links are at least 24px tall without changing the layout. */
+footer a,
+footer button,
+[aria-label="Cookie Consent Preferences"] a,
+[aria-label="Cookie Consent Preferences"] button {
+  min-height: 24px;
+  display: inline-flex;
+  align-items: center;
+}

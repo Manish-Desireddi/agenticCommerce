@@ -235,6 +235,7 @@ export interface WorkbenchActions {
   initiateCheckout: (product: Product) => Promise<void>;
   cartCheckout: () => Promise<void>;
   resetQuery: () => void;
+  cancelQuery: () => void;
   toggleCart: (open?: boolean) => void;
 }
 

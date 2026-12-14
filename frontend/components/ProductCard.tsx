@@ -1,5 +1,8 @@
 'use client';
 
+import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
+import { useDialogA11y } from '@/hooks/useDialogA11y';
+import { ProductVisual } from '@/components/ProductVisual';
 import React, { useState, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import { useRouter } from 'next/navigation';
@@ -90,19 +93,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   );
   const isNegotiable = true;
 
-  useEffect(() => {
-    if (isNegotiatorOpen) {
-      document.body.style.overflow = 'hidden';
-      document.documentElement.style.overflow = 'hidden';
-    } else {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    }
-    return () => {
-      document.body.style.overflow = '';
-      document.documentElement.style.overflow = '';
-    };
-  }, [isNegotiatorOpen]);
+  // Ref-counted lock and shared dialog keyboard behaviour. A per-card effect that reset body overflow on every
+  // mount and unmount used to clobber other open dialogs' locks.
+  useBodyScrollLock(isNegotiatorOpen);
+  const negotiatorDialogRef = useDialogA11y<HTMLDivElement>(isNegotiatorOpen, () => setIsNegotiatorOpen(false));
 
   const handleBuyNow = () => {
     if (onCheckout) {
@@ -141,6 +135,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
       )}
 
       <div className="flex-1 flex flex-col justify-start">
+        <ProductVisual
+          title={product.title}
+          category={product.category}
+          imageUrl={product.image_url}
+          className="w-full h-24 rounded-md mb-3"
+        />
         <ProductConfidenceBadges
           product={product}
           hasActiveSearchQuery={hasActiveSearchQuery}
@@ -297,6 +297,8 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           }}
           role="dialog"
           aria-modal="true"
+          aria-label={`Negotiate price for ${product.title}`}
+          ref={negotiatorDialogRef}
         >
           <div
             className="w-full max-w-lg"

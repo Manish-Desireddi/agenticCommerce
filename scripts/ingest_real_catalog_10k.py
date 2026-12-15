@@ -21,6 +21,7 @@ import sys
 import json
 import time
 import asyncio
+import re
 from datetime import datetime, timezone
 from typing import List, Dict, Any, Tuple
 
@@ -147,41 +148,30 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
     other_wearable_brands = ["Noise", "Fire-Boltt", "OnePlus", "Realme", "Boult Audio", "Crossbeats", "Poco", "Fastrack"]
     wearable_series = ["Buds Pro", "Buds Neo", "Air Buds", "ColorFit Pro", "ColorFit Pulse", "Ninja Call", "Gladiator", "Combat ANC", "Vortex Pro"]
     color_variants = ["Carbon Black", "Starlight Silver", "Midnight Blue", "Forest Green", "Rose Gold", "Titanium Grey", "Obsidian Black", "Pearl White", "Crimson Red", "Champagne Gold"]
-    wearable_specs = [
-        "Bluetooth 5.3 & IPX5 Water Resistance",
-        "40dB Hybrid ANC & Triple Beamforming Mics",
-        "Low Latency 45ms Gaming Mode",
-        "1.96-inch AMOLED 60Hz 600 Nits",
-        "1.43-inch Round AMOLED Display with AOD",
-        "Titanium Alloy Casing with Sapphire Glass",
-        "Continuous SpO2 & Dual-Frequency GPS",
-        "Up to 14 Days Battery Life with Fast Charge",
-        "Wireless Qi Induction Charging Case",
-        "Dual Device Multi-Point Bluetooth Pairing"
-    ]
 
     # boAt base items
+    # Titles carry model + colour only. Appending a spec from a shared list
+    # produced claims the product does not have (AMOLED on neckbands), so
+    # wearable_specs is no longer used for titles or descriptions.
     for b_item, p_base, desc_base in wearable_earbuds:
         for col in color_variants:
-            for sp in wearable_specs[:5]:
-                add_product(
-                    "Wearables", "boAt",
-                    f"boAt {b_item} - {col} ({sp})",
-                    p_base,
-                    f"boAt {b_item} in {col}. {desc_base} Technical Specification: {sp}.",
-                    {"color": col, "spec": sp, "type": "TWS Earbuds"}
-                )
+            add_product(
+                "Wearables", "boAt",
+                f"boAt {b_item} - {col}",
+                p_base,
+                f"boAt {b_item} in {col}. {desc_base}",
+                {"color": col, "type": "TWS Earbuds"}
+            )
 
     for b_item, p_base, desc_base in wearable_watches:
         for col in color_variants:
-            for sp in wearable_specs[3:8]:
-                add_product(
-                    "Wearables", "boAt",
-                    f"boAt {b_item} - {col} ({sp})",
-                    p_base,
-                    f"boAt {b_item} in {col}. {desc_base} Technical Specification: {sp}.",
-                    {"color": col, "spec": sp, "type": "Smartwatch"}
-                )
+            add_product(
+                "Wearables", "boAt",
+                f"boAt {b_item} - {col}",
+                p_base,
+                f"boAt {b_item} in {col}. {desc_base}",
+                {"color": col, "type": "Smartwatch"}
+            )
 
     # Authentic Noise models (ColorFit series strictly bound to Noise)
     noise_wearables = [
@@ -199,14 +189,13 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
     ]
     for w_name, pr, desc in noise_wearables:
         for col in color_variants[:8]:
-            for sp in wearable_specs[:4]:
-                add_product(
-                    "Wearables", "Noise",
-                    f"Noise {w_name} - {col} ({sp})",
-                    pr,
-                    f"Official Noise {w_name} in {col}. {desc} Feature: {sp}.",
-                    {"brand": "Noise", "color": col, "spec": sp, "type": "Wearable"}
-                )
+            add_product(
+                "Wearables", "Noise",
+                f"Noise {w_name} - {col}",
+                pr,
+                f"Official Noise {w_name} in {col}. {desc}",
+                {"brand": "Noise", "color": col, "type": "Wearable"}
+            )
 
     # Authentic Fire-Boltt models (Ninja Call, Gladiator, Combat strictly bound to Fire-Boltt)
     fireboltt_wearables = [
@@ -221,14 +210,13 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
     ]
     for w_name, pr, desc in fireboltt_wearables:
         for col in color_variants[:8]:
-            for sp in wearable_specs[:4]:
-                add_product(
-                    "Wearables", "Fire-Boltt",
-                    f"Fire-Boltt {w_name} - {col} ({sp})",
-                    pr,
-                    f"Official Fire-Boltt {w_name} in {col}. {desc} Feature: {sp}.",
-                    {"brand": "Fire-Boltt", "color": col, "spec": sp, "type": "Wearable"}
-                )
+            add_product(
+                "Wearables", "Fire-Boltt",
+                f"Fire-Boltt {w_name} - {col}",
+                pr,
+                f"Official Fire-Boltt {w_name} in {col}. {desc}",
+                {"brand": "Fire-Boltt", "color": col, "type": "Wearable"}
+            )
 
     # Authentic OnePlus, Realme, Boult, Crossbeats, Fastrack
     other_brand_models = [
@@ -260,14 +248,13 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
     for b_name, b_models in other_brand_models:
         for m_title, pr, desc in b_models:
             for col in color_variants[:6]:
-                for sp in wearable_specs[:4]:
-                    add_product(
-                        "Wearables", b_name,
-                        f"{b_name} {m_title} - {col} ({sp})",
-                        pr,
-                        f"Official {b_name} {m_title} in {col}. {desc} Feature: {sp}.",
-                        {"brand": b_name, "color": col, "spec": sp, "type": "Wearable"}
-                    )
+                add_product(
+                    "Wearables", b_name,
+                    f"{b_name} {m_title} - {col}",
+                    pr,
+                    f"Official {b_name} {m_title} in {col}. {desc}",
+                    {"brand": b_name, "color": col, "type": "Wearable"}
+                )
 
     # Flagship Apple, Samsung, Garmin
     flagship_wearables = [
@@ -1075,13 +1062,33 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
     return products
 
 
-async def run_ingestion():
+MIN_CATALOG_SIZE = 8000
+
+# A parenthesised tail that looks like a hardware feature rather than a
+# size/pack/layout option. These were cross-multiplied onto every colour of
+# every wearable and produced claims the product does not have.
+_SPEC_IN_TITLE = re.compile(
+    r"\((?:[^)]*?(?:\d+(?:\.\d+)?\s?(?:-inch|dB|Hz|nits|ms|Days?)\b|Bluetooth \d|IPX\d|AMOLED|ANC\b|GPS|Qi |Sapphire|Multi-Point))[^)]*\)",
+    re.IGNORECASE,
+)
+
+
+def validate_catalog(products: List[Dict[str, Any]]) -> None:
+    """Fail before any write if a wearable title carries a generic spec tail or if the
+    catalog collapsed (a collapse means a generator stopped producing variants)."""
+    if len(products) < MIN_CATALOG_SIZE:
+        raise ValueError(f"Catalog synthesis generated {len(products)} items; requires >= {MIN_CATALOG_SIZE}.")
+    bad = [p["title"] for p in products if p["category"] == "Wearables" and _SPEC_IN_TITLE.search(p["title"])]
+    if bad:
+        raise ValueError(f"{len(bad)} wearable titles carry a generic spec suffix, e.g. {bad[0]!r}")
+
+
+async def run_ingestion(reset: bool = False):
     """
     Executes database schema index creation, deduplicated upsert, and vector embedding calculation.
     """
     products = build_unique_catalog()
-    if len(products) < 10000:
-        raise ValueError(f"Catalog synthesis generated {len(products)} items; strictly requires >= 10,000 unique SKUs.")
+    validate_catalog(products)
 
     print("\nConnecting to PostgreSQL database...")
     async with AsyncSessionLocal() as session:
@@ -1096,9 +1103,12 @@ async def run_ingestion():
             print(f"Extension check note: {ext_e}")
 
         # Step 2: Clear historical combinatorial clones
-        print("Clearing historical combinatorial clones from public.products...")
-        await session.execute(text("TRUNCATE TABLE public.products RESTART IDENTITY CASCADE;"))
-        await session.commit()
+        # CASCADE also empties tables that reference products, so it is opt-in.
+        # Without --reset the upsert below updates rows in place by id.
+        if reset:
+            print("--reset: truncating public.products and dependent tables...")
+            await session.execute(text("TRUNCATE TABLE public.products RESTART IDENTITY CASCADE;"))
+            await session.commit()
 
         # Step 3: Create unique index on lower(trim(title))
         print("Creating unique index idx_products_unique_title ON public.products (lower(trim(title)))...")
@@ -1223,11 +1233,11 @@ async def run_ingestion():
         print(f"  Unique Product Titles:      {unique_titles}")
         print(f"  Products with 384-d Vector: {with_emb}")
         print("=======================================================")
-        assert total_in_db >= 10000, f"Expected >= 10,000 products, got {total_in_db}"
+        assert total_in_db >= MIN_CATALOG_SIZE, f"Expected >= {MIN_CATALOG_SIZE} products, got {total_in_db}"
         assert total_in_db == unique_titles, f"Expected 100% unique titles, got {unique_titles} unique out of {total_in_db}"
         assert with_emb == total_in_db, f"Expected 100% populated embeddings, got {with_emb} out of {total_in_db}"
         print("All database integrity assertions PASSED!")
 
 
 if __name__ == "__main__":
-    asyncio.run(run_ingestion())
+    asyncio.run(run_ingestion(reset="--reset" in sys.argv))

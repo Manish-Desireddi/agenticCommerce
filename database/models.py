@@ -516,12 +516,24 @@ if "sqlite" in async_db_url:
         pool_pre_ping=True,
         pool_recycle=180
     )
-elif is_pooler:
+elif is_pooler and os.environ.get("DB_USE_NULLPOOL") == "1":
     async_engine = create_async_engine(
         async_db_url,
         poolclass=NullPool,
         pool_pre_ping=True,
         pool_recycle=180,
+        echo=False,
+        connect_args=async_connect_args
+    )
+elif is_pooler:
+    # NullPool opened a fresh TLS connection per query (~1-2s from Render, every DB touch). The statement
+    # cache is already disabled in connect_args, so a small client-side pool is safe behind Supavisor.
+    async_engine = create_async_engine(
+        async_db_url,
+        pool_size=3,
+        max_overflow=5,
+        pool_pre_ping=True,
+        pool_recycle=120,
         echo=False,
         connect_args=async_connect_args
     )

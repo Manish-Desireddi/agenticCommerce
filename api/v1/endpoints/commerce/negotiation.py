@@ -276,9 +276,9 @@ async def negotiate_price(
             proposed_price = orig_price
             decision_str = "COUNTER_OFFER"
             if is_perishable:
-                reasoning = "Statutory cold-chain food safety protocols strictly prohibit spot discounting on fresh perishable inventory (0% concession). An automated 10% recurring weekly replenishment mandate is unlocked below."
+                reasoning = "Fresh food can't be discounted on a one-off purchase. You can save 10% by subscribing to weekly delivery below."
             else:
-                reasoning = f"Allocation scarcity restricts spot discounting: only {stock_qty} verified unit(s) remain in inventory with high velocity. You may secure this allocation via our 3-tranche milestone escrow."
+                reasoning = f"Only {stock_qty} unit(s) are left, so we can't discount this item. You can reserve it by paying in 3 parts."
         elif hold_reason:
             accepted = False
             proposed_price = orig_price
@@ -344,8 +344,8 @@ async def negotiate_price(
                     alt_meta = {}
             alt_sku_card = {
                 "type": "IN_BUDGET_ALTERNATIVE",
-                "title": f"In-Budget Alternative: {alt_pick['title'][:32]}...",
-                "badge": f"₹{float(alt_pick['price_inr']):,.2f} Within Target",
+                "title": f"Within your budget: {alt_pick['title'][:32]}...",
+                "badge": f"₹{float(alt_pick['price_inr']):,.2f} within your offer",
                 "product_id": str(alt_pick["id"]),
                 "product_title": str(alt_pick["title"]),
                 "price_inr": float(alt_pick["price_inr"]),
@@ -394,11 +394,11 @@ async def negotiate_price(
             alternative_solutions = [
                 {
                     "type": "SUBSCRIPTION_MANDATE",
-                    "title": "10% Recurring Fresh Subscription Mandate",
-                    "badge": "Save 10% via Mandate",
+                    "title": "Weekly subscription, 10% off",
+                    "badge": "Save 10%",
                     "unit_price_inr": sub_price,
                     "frequency": "WEEKLY",
-                    "description": f"Cold-chain regulations prohibit spot discounts on fresh perishable food. Subscribe to weekly delivery at ₹{sub_price:,.2f}/unit to save 10% via standing mandate."
+                    "description": f"Fresh food can't be discounted on a one-off purchase. Subscribe to weekly delivery at ₹{sub_price:,.2f}/unit to save 10%."
                 },
                 alt_sku_card,
                 _tranche_card("Monthly Pantry Split (0% Interest)", "Split pantry bulk supplies into 3 equal monthly installments with zero interest."),
@@ -407,18 +407,18 @@ async def negotiate_price(
             alternative_solutions = [
                 {
                     "type": "B2B_BULK_MANDATE",
-                    "title": f"B2B Enterprise Volume Corridor ({quantity} Units)",
-                    "badge": f"₹{itc_amount_inr:,.2f} GST ITC (HSN {hsn_code})",
+                    "title": f"Business bulk order ({quantity} units)",
+                    "badge": f"₹{itc_amount_inr:,.2f} GST credit for businesses",
                     "quantity": quantity,
                     "unit_price_inr": proposed_price,
                     "total_price_inr": total_bundle_price,
                     "gst_itc_savings_inr": itc_amount_inr,
                     "net_effective_cost_inr": net_itc_cost_inr,
                     "hsn_code": hsn_code,
-                    "description": f"Enterprise procurement deal at ₹{proposed_price:,.2f}/unit. Includes commercial GST invoice (HSN {hsn_code}) to claim ₹{itc_amount_inr:,.2f} in tax credits with a 30-day recurring mandate."
+                    "description": f"Bulk price of ₹{proposed_price:,.2f}/unit with a GST invoice, so a registered business can claim back ₹{itc_amount_inr:,.2f}."
                 },
-                _step_card("Volume Step-Up ({qty} Units)"),
-                _tranche_card("3-Tranche Milestone Split (0% Interest)", "Manage enterprise cashflow by paying only 1/3 (₹{first:,.2f}) today, with remaining tranches settling on Day 15 and Day 30."),
+                _step_card("Buy more, pay less ({qty} units)"),
+                _tranche_card("Pay in 3 parts (no interest)", "Pay only 1/3 (₹{first:,.2f}) today. The rest is due on Day 15 and Day 30."),
             ]
         elif is_startup:
             alternative_solutions = [
@@ -428,8 +428,8 @@ async def negotiate_price(
             ]
         else:
             alternative_solutions = [
-                _step_card("Volume Step-Up ({qty} Units)"),
-                _tranche_card("3-Tranche Milestone Split (0% Interest)", "Alleviate cashflow limits by paying only 1/3 (₹{first:,.2f}) today, with remaining tranches settling on Day 15 and Day 30."),
+                _step_card("Buy more, pay less ({qty} units)"),
+                _tranche_card("Pay in 3 parts (no interest)", "Pay only 1/3 (₹{first:,.2f}) today. The rest is due on Day 15 and Day 30."),
                 alt_sku_card,
             ]
         alternative_solutions = [card for card in alternative_solutions if card]

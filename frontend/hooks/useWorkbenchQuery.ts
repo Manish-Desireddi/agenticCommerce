@@ -460,7 +460,8 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         const data = await res.json();
         const output = data.output || {};
 
-        const profile = output.model_profile || DEFAULT_MODEL_PROFILE;
+        // Provider/router names are internal; the shopper only ever sees the assistant label.
+        const profile = DEFAULT_MODEL_PROFILE;
         const strategy = output.routing_strategy || DEFAULT_ROUTING_STRATEGY;
         setModelProfile(profile);
         setRoutingStrategy(strategy);
@@ -493,7 +494,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
           category: 'Electronics & General Merchandise',
           duration_days: 14,
           rules: '14-day statutory return/store credit window; 7-day DOA instant replacement guarantee.',
-          statutory_compliance: 'Statutory Consumer Protection 2019 compliant'
+          statutory_compliance: 'Covered by consumer protection law'
         } : undefined);
 
         // Update the specific immutable turn

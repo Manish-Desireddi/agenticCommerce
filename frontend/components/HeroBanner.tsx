@@ -104,7 +104,7 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             </span>
             <span className="text-base sm:text-lg font-black text-blade-text-primary font-mono tabular-nums">Smart Matching</span>
             <span className="text-[10px] text-[#A1A1AA] font-mono font-medium truncate">
-              <span className="sm:hidden">Hybrid Search</span>
+              <span className="sm:hidden">Finds what you mean</span>
               <span className="hidden sm:inline">Instant search</span>
             </span>
           </div>
@@ -117,8 +117,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
             </span>
             <span className="text-base sm:text-lg font-black text-blade-text-primary font-mono tabular-nums">3-Part Split</span>
             <span className="text-[10px] text-[#A1A1AA] font-mono font-medium truncate">
-              <span className="sm:hidden">3-Tranche Escrow</span>
-              <span className="hidden sm:inline">Milestone-Safe Escrow</span>
+              <span className="sm:hidden">Pay in 3 parts</span>
+              <span className="hidden sm:inline">Pay in 3 parts</span>
             </span>
           </div>
 
@@ -132,8 +132,8 @@ export const HeroBanner: React.FC<HeroBannerProps> = ({
               Instant Returns
             </span>
             <span className="text-[10px] text-[#A1A1AA] font-mono font-medium truncate">
-              <span className="sm:hidden">Policy Backed</span>
-              <span className="hidden sm:inline">100% Statutory Guarantee</span>
+              <span className="sm:hidden">Clear return rules</span>
+              <span className="hidden sm:inline">Written return policy</span>
             </span>
           </div>
         </div>

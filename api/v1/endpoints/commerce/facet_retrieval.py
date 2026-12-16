@@ -61,6 +61,9 @@ def find_unmatched_terms(subject: str, vocabulary: frozenset) -> List[str]:
     return unmatched
 
 
+_PRICE_SORT_INTENT = re.compile(r"\b(cheap(?:est|er)?|affordable|low[- ]?cost|budget|lowest\s+price|inexpensive)\b")
+
+
 async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] = None, limit: int = 6):
     """
     Executes facet-aware hybrid pgvector + FTS + Trigram retrieval against public.products
@@ -279,6 +282,11 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                             "brand": meta.get("brand"),
                             "rating": meta.get("rating", 4.7),
                         })
+
+                    # "cheap" queries rank by relevance first, then show the lowest prices among relevant hits;
+                    # otherwise a 24k mAh power bank outranks a 20W charger for "cheap phone charger".
+                    if _PRICE_SORT_INTENT.search(q_norm) and len(recs) > 1:
+                        recs.sort(key=lambda r: (r["price_inr"], -r["similarity_score"]))
 
                     # Cross-sell discovery: Pair top 4 primary items + 2 complementary items
                     if include_cross_sell and recs:

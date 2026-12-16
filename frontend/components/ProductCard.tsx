@@ -12,7 +12,7 @@ import { toast } from 'sonner';
 import { motion } from 'framer-motion';
 import { useConfig } from '@/context/ConfigContext';
 import { StructuredNegotiationPanel } from '@/components/negotiation/StructuredNegotiationPanel';
-import { formatINR } from '@/utils/formatters';
+import { formatINR, cleanProductTitle } from '@/utils/formatters';
 import { authFetch } from '@/utils/apiConfig';
 import type { Product } from '@/types/workbench.types';
 
@@ -103,7 +103,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
   const handleAddToCart = () => {
     if (!onAddToCart) return;
     onAddToCart(product);
-    toast.success(`Added ${product.title} to bag`);
+    toast.success(`Added ${cleanProductTitle(product.title)} to bag`);
   };
 
   const isCompact = variant === 'compact';
@@ -123,7 +123,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
 
       <div className="flex-1 flex flex-col justify-start">
         <ProductVisual
-          title={product.title}
+          title={cleanProductTitle(product.title)}
           category={product.category}
           imageUrl={product.image_url}
           className="w-full h-24 rounded-md mb-3"
@@ -142,7 +142,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               rel="noopener noreferrer"
               className="hover:underline flex items-center gap-1"
             >
-              {product.title} <ArrowRight className="w-3 h-3 text-[#0052FF]" />
+              {cleanProductTitle(product.title)} <ArrowRight className="w-3 h-3 text-[#0052FF]" />
             </a>
           ) : (
             <Link
@@ -158,7 +158,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 }
               }}
             >
-              {product.title}
+              {cleanProductTitle(product.title)}
             </Link>
           )}
         </h3>
@@ -203,7 +203,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           aria-label="Buy Now"
           onClick={handleBuyNow}
           disabled={isLoading || !product.in_stock}
-          className="h-9 w-full py-0 px-4 rounded-md font-bold text-xs transition-all active:scale-95 disabled:opacity-50 font-sans flex items-center justify-center gap-1.5 cursor-pointer blade-btn-primary whitespace-nowrap"
+          className="h-11 sm:h-9 w-full py-0 px-4 rounded-md font-bold text-xs transition-all active:scale-95 disabled:opacity-50 font-sans flex items-center justify-center gap-1.5 cursor-pointer blade-btn-primary whitespace-nowrap"
         >
           <ShieldCheck className="w-3.5 h-3.5" />
           <span>Buy Now</span>
@@ -216,7 +216,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
               aria-label="Add to cart"
               onClick={handleAddToCart}
               disabled={isLoading || !product.in_stock}
-              className="h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#71717A]" />
               <span className="truncate">Add to Cart</span>
@@ -251,7 +251,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 }
               }}
               disabled={isLoading}
-              className="h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
             >
               <CalendarClock className="w-3.5 h-3.5 text-[#0052FF]" />
               <span className="truncate">Subscribe (-10%)</span>
@@ -265,7 +265,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 setIsNegotiatorOpen(true);
               }}
               disabled={isLoading}
-              className="h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
             >
               <Sliders className="w-3.5 h-3.5 text-[#0052FF]" />
               <span className="truncate">Negotiate</span>
@@ -284,7 +284,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           }}
           role="dialog"
           aria-modal="true"
-          aria-label={`Negotiate price for ${product.title}`}
+          aria-label={`Negotiate price for ${cleanProductTitle(product.title)}`}
           ref={negotiatorDialogRef}
         >
           <div
@@ -294,7 +294,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             <StructuredNegotiationPanel
               product={{
                 id: product.id,
-                title: product.title,
+                title: cleanProductTitle(product.title),
                 price_inr: Number(product.price_inr || 0),
                 stock_quantity: typeof (product as any).stock === 'number' ? (product as any).stock : (typeof (product as any).available_stock === 'number' ? (product as any).available_stock : 50),
                 category: product.category,

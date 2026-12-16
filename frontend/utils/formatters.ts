@@ -11,3 +11,7 @@ export function formatINR(amount: number | string | undefined | null): string {
     maximumFractionDigits: 2,
   });
 }
+
+// Catalog duplicates carry an "(Edition N)" suffix to keep titles unique; shoppers shouldn't see it.
+export const cleanProductTitle = (title: string): string =>
+  title.replace(/\s*\(Edition\s+\d+\)\s*$/i, '').trim();

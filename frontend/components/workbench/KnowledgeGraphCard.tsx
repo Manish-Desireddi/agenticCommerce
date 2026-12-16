@@ -28,6 +28,32 @@ export interface KnowledgeGraphCardProps {
   onSelectProduct?: (productId: string) => void;
 }
 
+// Backend graph labels use schema vocabulary; translate them for shoppers at the render boundary.
+const EDGE_LABELS: Record<string, string> = {
+  TAXED_UNDER: 'Taxed as',
+  GOVERNED_BY: 'Covered by',
+  PRODUCED_BY: 'Made by',
+  CLASSIFIED_AS: 'Category',
+  SUPPLIED_BY: 'Supplied by',
+  STOCKED_AT: 'Stocked at',
+  RELATES_TO: 'Related to',
+  'GST Slab': 'GST rate',
+};
+
+function plainEdgeLabel(label?: string): string | undefined {
+  if (!label) return label;
+  const match = label.match(/^MATCH\s*\(([\d.]+)%\)$/i);
+  if (match) return `${Math.round(Number(match[1]))}% match`;
+  return EDGE_LABELS[label] ?? label;
+}
+
+function plainNodeLabel(label: string): string {
+  return label
+    .replace(/HSN\s*\d+\s*[•(]\s*(\d+%\s*GST)\)?/i, '$1')
+    .replace(/\bStatutory\s+/gi, '')
+    .replace(/\s*\(Edition\s+\d+\)/gi, '');
+}
+
 const getNodeBadgeClasses = (type: string) => {
   const t = (type || '').toUpperCase();
   if (t === 'PRODUCT') {
@@ -224,20 +250,20 @@ function buildCommerceEntityDAG(
       titleLower.includes('monitor') ||
       titleLower.includes('charger');
 
-    let hsnLabel = 'HSN 8471 • 18% GST';
-    let policyLabel = '7d DOA • 14d Statutory Return';
+    let hsnLabel = '18% GST';
+    let policyLabel = '7-day replacement • 14-day return';
     let bundleLabel = 'Fast-Charging Cable (₹299)';
 
     if (isDairy) {
-      hsnLabel = 'HSN 0401 • 5% GST';
+      hsnLabel = '5% GST';
       policyLabel = '24h Freshness Guarantee';
       bundleLabel = 'Amul Artisanal Butter (₹275)';
     } else if (isApparel) {
-      hsnLabel = 'HSN 6203 • 12% GST';
-      policyLabel = '14d Statutory Exchange/Return';
+      hsnLabel = '12% GST';
+      policyLabel = '14-day exchange or return';
       bundleLabel = 'Wrogn Leather Belt Bundle (₹899)';
     } else if (isElectronics) {
-      hsnLabel = 'HSN 8518 • 18% GST';
+      hsnLabel = '18% GST';
       policyLabel = '7d DOA Instant Replacement';
       bundleLabel = 'Braided Type-C Cable Bundle (₹399)';
     }
@@ -511,7 +537,7 @@ export function KnowledgeGraphCard({
         type: 'custom',
         position: { x, y },
         data: {
-          label: node.label,
+          label: plainNodeLabel(String(node.label ?? '')),
           type: nType || 'ENTITY',
           productId: pId,
         },
@@ -524,7 +550,7 @@ export function KnowledgeGraphCard({
       id: edge.id,
       source: edge.source,
       target: edge.target,
-      label: edge.label,
+      label: plainEdgeLabel(edge.label),
       animated: true,
       style: { stroke: '#0052FF', strokeWidth: 1.5 },
       labelBgStyle: { fill: '#1E1E1E', stroke: '#27272A', strokeWidth: 1 },
@@ -547,7 +573,7 @@ export function KnowledgeGraphCard({
         <div className="flex items-center space-x-2">
           <Network className="w-4 h-4 text-blade-primary-accent" />
           <h3 className="text-xs font-bold uppercase tracking-wider font-mono text-[#A1A1AA]">
-            Multi-Hop Knowledge Graph (4-Tier DAG)
+            How we found these
           </h3>
         </div>
 
@@ -574,7 +600,7 @@ export function KnowledgeGraphCard({
         )}
 
         <span className="text-[10px] font-mono font-bold text-white bg-[#059669] border border-transparent px-2 py-0.5 rounded-[4px]">
-          Live DAG Active
+          Live
         </span>
       </div>
 
@@ -590,13 +616,13 @@ export function KnowledgeGraphCard({
                   Awaiting Workbench Query
                 </h4>
                 <p className="text-xs text-[#71717A] mt-1 max-w-sm">
-                  Search or select a product to project its live 4-hop SKU, tax HSN, policy, and bundle DAG.
+                  Search for a product to see how it connects to its price, brand, return policy and related items.
                 </p>
               </>
             ) : (
               <>
                 <h4 className="text-sm font-semibold font-mono text-[#FAFAFA]">
-                  0 Entities Matched — Out of Catalog Scope
+                  Nothing matched: not in our catalog
                 </h4>
                 <p className="text-xs text-[#71717A] mt-1 max-w-sm">
                   The active query returned 0 catalog entities or policies. Search for items like &quot;65W charger and braided cable&quot; or &quot;A2 cow milk&quot; to inspect real-time 4-hop DAG relationships.

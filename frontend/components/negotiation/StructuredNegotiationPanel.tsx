@@ -118,7 +118,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
     'Student / Educational Setup',
     'Startup / Team Bulk Order',
     'Price-Matching Competitor',
-    'Tight Immediate Cashflow, Need Split Tranches',
+    'Tight budget, need to pay in parts',
     'Bundle with Accessories',
   ];
 
@@ -197,7 +197,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
       return `Offer must be below the retail MRP of ₹${formatINR(retailPrice)}.`;
     }
     if (parsedOffer < floorGuardrail) {
-      return `Offer is below the acceptable negotiation corridor.`;
+      return `Offer is below the acceptable negotiable range for this item.`;
     }
     if (parsedOffer > ceilingGuardrail) {
       return `Offer must be lower than the retail price of ₹${formatINR(retailPrice)} (99% MRP ceiling).`;
@@ -312,7 +312,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
     }
 
     if (isMicroItem && !isBulkEligible) {
-      setValidationError(`Single-unit bargaining requires MRP ≥ ₹1,000. Unlock a 10% recurring Mandate discount or select ${minRequiredUnits}+ units (bundle ≥ ₹1,000) to negotiate bulk pricing.`);
+      setValidationError(`Bargaining on a single unit needs a price of ₹1,000 or more. Subscribe for 10% off every delivery or select ${minRequiredUnits}+ units (bundle ≥ ₹1,000) to negotiate bulk pricing.`);
       return;
     }
 
@@ -322,7 +322,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
     }
 
     if (parsedOffer < floorGuardrail) {
-      setValidationError(`Offer is below the acceptable negotiation corridor.`);
+      setValidationError(`Offer is below the acceptable negotiable range for this item.`);
       return;
     }
     if (parsedOffer > ceilingGuardrail) {
@@ -338,7 +338,11 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         unit_offer: parsedOffer,
         quantity: effectiveUnits,
       });
+      // Cap the wait so a slow backend yields a retryable message instead of an endless spinner.
+      const abort = new AbortController();
+      const abortTimer = setTimeout(() => abort.abort(), 25000);
       const res = await authFetch('/commerce/negotiate', {
+        signal: abort.signal,
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
@@ -350,6 +354,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         }),
       });
 
+      clearTimeout(abortTimer);
       if (!res.ok) {
         const errorData = await res.json().catch(() => null);
         throw new Error(errorData?.detail || `Negotiation failed with status ${res.status}`);
@@ -375,7 +380,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         totalBundlePrice: totalBundle,
         totalSavings,
         leaseId: data.lease_id,
-        reasoning: data.reasoning || (accepted ? 'Offer satisfies dynamic volume-margin requirements.' : 'Counter-offer formulated based on volume pricing corridor.'),
+        reasoning: data.reasoning || (accepted ? 'Your offer works for us.' : 'Here is the best price we can do.'),
         empatheticAssessment: data.empathetic_assessment,
         alternativeSolutions: data.alternative_solutions,
         discountMarginPct,
@@ -386,7 +391,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
       setLeaseSecondsLeft(data.lease_seconds_remaining || 600); // 10 minutes default
 
       if (accepted) {
-        toast.success(`Deal Accepted! Settled at ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
+        toast.success(`Deal accepted at ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
         if (onDealAccepted) {
           onDealAccepted({
             price: counterPrice,
@@ -397,11 +402,11 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
           });
         }
       } else {
-        toast.info(`Counter-Offer Received: ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
+        toast.info(`Counter-offer: ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
       }
     } catch (err: any) {
       captureException(err, { product_id: product.id, offer: parsedOffer });
-      setValidationError(err.message || 'Failed to submit counter-offer');
+      setValidationError(err?.name === 'AbortError' ? 'This is taking longer than usual. Please try again.' : err.message || 'Could not submit your offer. Please try again.');
     } finally {
       setIsSubmitting(false);
     }
@@ -435,13 +440,10 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
           </div>
           <div>
             <h3 className="text-sm font-bold text-blade-high-contrast flex flex-wrap items-center gap-1.5">
-              Custom Bulk &amp; B2B Price Offer
-              <span className="px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#A1A1AA] text-[10px] font-mono font-bold">
-                Volume Offer
-              </span>
+              Make an Offer
             </h3>
             <p className="text-[11px] text-blade-muted">
-              Request volume discount pricing with instant automated evaluation
+              Tell us what you'd like to pay and get an instant answer
             </p>
           </div>
         </div>
@@ -462,7 +464,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         <div className="min-w-0 pr-3">
           <div className="text-xs font-bold text-blade-high-contrast truncate">{product.title}</div>
           <div className="text-[11px] font-mono text-blade-muted mt-0.5">
-            List MRP: <span className="font-bold text-blade-high-contrast">₹{formatINR(retailPrice)}</span> &bull; Available Stock:{' '}
+            List MRP: <span className="font-bold text-blade-high-contrast">₹{formatINR(retailPrice)}</span> &bull; In stock:{' '}
             <span className="font-bold text-blade-high-contrast">{maxStock} units</span>
           </div>
         </div>
@@ -487,7 +489,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         {/* Quantity Stepper */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <label className="text-xs font-bold text-blade-high-contrast">Units Required (Integer Quantity)</label>
+            <label className="text-xs font-bold text-blade-high-contrast">How many units?</label>
             <span className="text-[11px] font-mono text-blade-muted">Max: {maxStock}</span>
           </div>
           <div className="flex items-center gap-2">
@@ -581,10 +583,10 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
             <div className="mt-1.5 p-3 bg-[#1E1E1E] border border-[#27272A] rounded-[6px] text-xs space-y-1">
               <div className="flex items-center gap-1.5 text-amber-400 font-medium">
                 <Info className="w-3.5 h-3.5 shrink-0" />
-                <span>Bulk Pricing & Mandate Guidance</span>
+                <span>Bulk pricing tip</span>
               </div>
               <p className="text-[#71717A] leading-relaxed text-[11px] font-sans">
-                Single-unit bargaining requires MRP ≥ ₹1,000. Unlock a 10% recurring Mandate discount or select {minRequiredUnits}+ units (bundle ≥ ₹1,000) to negotiate bulk pricing.
+                Bargaining on a single unit needs a price of ₹1,000 or more. Subscribe for 10% off every delivery or select {minRequiredUnits}+ units (bundle ≥ ₹1,000) to negotiate bulk pricing.
               </p>
             </div>
           )}
@@ -607,8 +609,8 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         {/* Conversational Buyer Context & Requirements */}
         <div>
           <div className="flex justify-between items-center mb-1.5">
-            <label className="text-xs font-bold text-blade-high-contrast">Buyer Context &amp; Requirements</label>
-            <span className="text-[10px] font-mono text-blade-subtle uppercase">Concession</span>
+            <label className="text-xs font-bold text-blade-high-contrast">Anything we should know?</label>
+            <span className="text-[10px] font-mono text-blade-subtle uppercase">Optional</span>
           </div>
           <input
             type="text"
@@ -706,14 +708,14 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                 <span>
                   {negotiationResult.accepted
                     ? 'Deal accepted!'
-                    : 'Counter-Offer Formulated'}
+                    : 'Counter-offer ready'}
                 </span>
               </div>
               {leaseSecondsLeft !== null && leaseSecondsLeft > 0 && (
                 <div className="flex items-center gap-1 font-mono text-[11px] text-blade-muted">
                   <Clock className="w-3 h-3 text-blade-subtle" />
                   <span>
-                    Lease TTL: {Math.floor(leaseSecondsLeft / 60)}:
+                    Price held for: {Math.floor(leaseSecondsLeft / 60)}:
                     {(leaseSecondsLeft % 60).toString().padStart(2, '0')}
                   </span>
                 </div>
@@ -721,7 +723,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
             </div>
 
             <div className="text-xs font-mono">
-              Settled Unit Price:{' '}
+              Agreed price per unit:{' '}
               <strong className="text-sm text-white">₹{formatINR(negotiationResult.proposedPrice)}</strong> (
               <span className="text-emerald-400">-{negotiationResult.discountMarginPct}%</span> off MRP)
             </div>
@@ -734,7 +736,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
             {negotiationResult.marginLedger?.breakdown_lines && (
               <div className="p-2.5 rounded bg-blade-base border border-blade-border space-y-1 font-mono text-[11px]">
                 <div className="text-[10px] text-blade-subtle uppercase tracking-wider font-semibold mb-1">
-                  Margin &amp; Concession Formula Breakdown:
+                  How we got this price:
                 </div>
                 {negotiationResult.marginLedger.breakdown_lines.map((line, i) => (
                   <div key={i} className="flex justify-between text-blade-muted">
@@ -749,7 +751,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
               <div className="p-3 rounded-[6px] bg-blade-interactive-surface border border-blade-border space-y-1">
                 <div className="flex items-center gap-1.5 text-[#0052FF] font-semibold text-[11px] uppercase tracking-wider">
                   <Scale className="w-3.5 h-3.5" />
-                  <span>Empathetic Assessment &amp; Context Reasoning</span>
+                  <span>Why this price</span>
                 </div>
                 <p className="text-blade-secondary leading-relaxed text-[11px] font-sans">
                   {negotiationResult.empatheticAssessment}
@@ -840,13 +842,13 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                               isSubscriptionMandate: true,
                               subscriptionFrequency: alt.frequency || 'WEEKLY',
                             } as any);
-                            toast.success(`10% Recurring Mandate Activated! Subscribed weekly at ₹${formatINR(alt.unit_price_inr)}/unit.`);
+                            toast.success(`Subscribed. 10% off every week at ₹${formatINR(alt.unit_price_inr)}/unit.`);
                             if (onClose) onClose();
                           }}
                           className="min-h-[38px] w-full py-2 px-3 rounded bg-blade-interactive-surface hover:bg-blade-surface border border-emerald-800 text-emerald-300 text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Clock className="w-3.5 h-3.5 text-emerald-400" />
-                          Activate 10% Weekly Fresh Mandate (₹{formatINR(alt.unit_price_inr)}/unit)
+                          Subscribe weekly and save 10% (₹{formatINR(alt.unit_price_inr)}/unit)
                         </button>
                       )}
 
@@ -867,13 +869,13 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                               isTrancheSplit: true,
                               payableNow: alt.tranche_1_inr || alt.pay_today_inr,
                             } as any);
-                            toast.success(`Configured 3-Tranche split! Added to cart with initial ₹${formatINR(alt.pay_today_inr)} tranche.`);
+                            toast.success(`Added to cart. Pay ₹${formatINR(alt.pay_today_inr)} today, the rest later.`);
                             if (onClose) onClose();
                           }}
                           className="min-h-[38px] w-full py-2 px-3 rounded bg-blade-interactive-surface hover:bg-blade-surface border border-blade-border text-blade-high-contrast text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
-                          Proceed with 3-Tranche Split (Pay ₹{formatINR(alt.pay_today_inr)} Today)
+                          Pay in 3 parts (Pay ₹{formatINR(alt.pay_today_inr)} Today)
                         </button>
                       )}
 
@@ -955,12 +957,12 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
             {isSubmitting ? (
               <>
                 <Loader2 className="w-3.5 h-3.5 animate-spin" />
-                Evaluating Margin Corridor...
+                Checking your offer...
               </>
             ) : (
               <>
                 <ArrowRight className="w-3.5 h-3.5" />
-                Submit Structured Offer {calculations.hasEmptyInput ? '' : `(₹${formatINR(calculations.proposedSubtotal)})`}
+                Submit Offer {calculations.hasEmptyInput ? '' : `(₹${formatINR(calculations.proposedSubtotal)})`}
               </>
             )}
           </button>
@@ -1005,19 +1007,19 @@ export function ProductNegotiateButton({ product }: { product: any }) {
               })
             });
             if (res.ok) {
-              toast.success(`Recurring Mandate Subscribed: ${product.title} (10% Off Every 7 Days)`);
+              toast.success(`Subscribed: ${product.title} (10% Off Every 7 Days)`);
             } else {
-              toast.success(`Mandate Registered: ${product.title} (10% recurring discount active)`);
+              toast.success(`Subscribed: ${product.title} (10% recurring discount active)`);
             }
           } catch {
-            toast.success(`Standing Mandate Confirmed: 10% recurring discount on ${product.title}`);
+            toast.success(`Subscribed: 10% off every delivery on ${product.title}`);
           }
         }}
         className="tap-target-44 min-h-[44px] h-10 w-full py-2 px-4 bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] font-bold rounded-md text-xs sm:text-sm transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
-        aria-label="Subscribe & Save (10% Recurring Mandate)"
+        aria-label="Subscribe & Save 10%"
       >
         <CalendarClock className="w-4 h-4 text-[#0052FF]" />
-        <span>Subscribe &amp; Save (10% Recurring Mandate)</span>
+        <span>Subscribe &amp; Save 10%</span>
       </button>
     );
   }

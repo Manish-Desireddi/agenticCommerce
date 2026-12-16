@@ -156,7 +156,7 @@ const StatutoryPolicyCard: React.FC<StatutoryPolicyCardProps> = ({ policy }) => 
         <div className="flex items-center gap-2">
           <ShieldCheck className="w-4 h-4 text-blue-400 shrink-0" />
           <h3 className="text-sm font-bold text-blade-text-primary uppercase tracking-wider font-sans">
-            Statutory Consumer Protection Policy
+            Return Policy
           </h3>
         </div>
         <div className="px-2 py-0.5 text-[10px] font-mono text-[#71717A] bg-[#0A0A0A] border border-[#27272A] rounded-md">
@@ -170,7 +170,7 @@ const StatutoryPolicyCard: React.FC<StatutoryPolicyCardProps> = ({ policy }) => 
           <span className="font-semibold text-blade-text-primary">{policy.category}</span>
           <span className="text-[#27272A]">•</span>
           <span className="px-2 py-0.5 rounded bg-[#0035A8] text-[#DBEAFE] border border-[#2563EB] font-mono text-[10px]">
-            {policy.duration_days}-Day Statutory Window
+            {policy.duration_days}-day return window
           </span>
         </div>
         <p className="leading-relaxed font-sans">{policy.rules}</p>
@@ -178,7 +178,7 @@ const StatutoryPolicyCard: React.FC<StatutoryPolicyCardProps> = ({ policy }) => 
           <span className="w-1.5 h-1.5 rounded-full bg-emerald-400 inline-block shrink-0" />
           <span>
             {policy.statutory_compliance ||
-              'Statutory Consumer Protection Act 2019 • 100% Face-Value Store Credit Guarantee'}
+              'Covered by consumer protection law. Refunds as store credit at full value.'}
           </span>
         </div>
       </div>
@@ -601,7 +601,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
                       <div className="flex items-center flex-wrap gap-2">
                         <ShoppingBag className="w-4 h-4 text-blade-primary-accent" />
                         <h3 className="text-sm font-bold text-blade-text-primary uppercase tracking-wider font-sans">
-                          Agent-Discovered Inventory ({turn.recommendations.length} Matched)
+                          Matching Products ({turn.recommendations.length} found)
                         </h3>
                       </div>
                       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4">

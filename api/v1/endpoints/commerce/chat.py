@@ -136,7 +136,7 @@ async def commerce_chat(
                 else:
                     explanation = f"Nothing matched exactly within {budget_str}. These are the closest related items we have."
             else:
-                explanation = f"Found {count} verified catalog match{'es' if count > 1 else ''} for '{req.query}'. Displaying authenticated pricing, real-time inventory, and policy coverage."
+                explanation = f"Found {count} match{'es' if count > 1 else ''} for '{req.query}'. Prices include GST and stock is current."
             refused = False
             from retrieval.knowledge_graph import build_live_workbench_subgraph
             graph_data = build_live_workbench_subgraph(

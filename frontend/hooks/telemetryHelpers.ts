@@ -108,11 +108,11 @@ export function mapEventsToSubagents(events: any[]): Array<SubAgentRecord & { na
     const record: SubAgentRecord & { name: string } = {
       name,
       agent_id: e.agent_id || existing?.agent_id || name,
-      role: e.role || existing?.role || 'Subagent Worker',
+      role: e.role || existing?.role || 'Helper',
       tool_invoked: e.tool_invoked || existing?.tool_invoked || name,
       action_taken: e.action_taken || existing?.action_taken || status,
       status: status,
-      output_summary: e.output_summary || existing?.output_summary || `Subagent ${name} ${status}`,
+      output_summary: e.output_summary || existing?.output_summary || `${status === 'completed' ? 'Finished' : 'Working on'}: ${name.replace(/_/g, ' ')}`,
       latency_ms,
       confidence_score: e.confidence_score ?? e.params?.confidence_score ?? existing?.confidence_score,
     };

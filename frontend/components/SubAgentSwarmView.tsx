@@ -34,6 +34,16 @@ const INITIAL_SEARCH_SWARM: SubAgentRecord[] = [
   },
 ];
 
+const STEP_NAMES: Record<string, string> = {
+  rag_search: 'Searched the catalog',
+  check_stock: 'Checked stock',
+  policy_lookup: 'Looked up return rules',
+  price_check: 'Checked the price',
+};
+
+const plainStepName = (tool: string): string =>
+  STEP_NAMES[tool] ?? tool.replace(/_/g, ' ').replace(/^\w/, (c) => c.toUpperCase());
+
 export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
   subagents = [],
   totalLatencyMs = 0,
@@ -146,7 +156,7 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
                 </div>
 
                 <div className="text-[10px] text-[#71717A] mb-2 truncate">
-                  <span className="text-[#FAFAFA] font-semibold">Used:</span> {agent.tool_invoked}
+                  <span className="text-[#FAFAFA] font-semibold">Step:</span> {plainStepName(agent.tool_invoked)}
                 </div>
 
                 <p className="text-[11px] text-[#A1A1AA] line-clamp-2 leading-tight font-sans mb-2">

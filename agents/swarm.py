@@ -274,48 +274,58 @@ class MarginOptimizerAgent(BaseAgent):
         in_stock = params.get("in_stock", True)
         stock_depth = int(params.get("stock_quantity") or 0)
 
-        try:
+        async def _load_catalog_row() -> Optional[Any]:
             from database.models import AsyncSessionLocal
             from sqlalchemy import text
-            if AsyncSessionLocal is not None and product_id:
-                async with AsyncSessionLocal() as db:
-                    res = await db.execute(
-                        text("SELECT category, in_stock, stock_quantity, price_inr FROM public.products WHERE id = :pid"),
-                        {"pid": product_id}
-                    )
-                    row = res.first()
-                    if row:
-                        cat = row[0] or category
-                        in_stock = bool(row[1])
-                        stock_depth = int(row[2] or 0)
-                        if row[3] and float(row[3]) > 0:
-                            orig_price = float(row[3])
-        except Exception as db_e:
-            log_debug_telemetry("swarm_sku_query_fallback", {"error": str(db_e)})
+            if AsyncSessionLocal is None or not product_id:
+                return None
+            async with AsyncSessionLocal() as db:
+                res = await db.execute(
+                    text("SELECT category, in_stock, stock_quantity, price_inr FROM public.products WHERE id = :pid"),
+                    {"pid": product_id}
+                )
+                return res.first()
 
-        unit_cost = await get_unit_cost(product_id)
-
-        # 2. Demand Velocity & Checkout Locks
-        active_locks = 0
-        velocity = "normal"
-        from core.redis_client import get_async_redis_client
-        aredis = await get_async_redis_client()
-        if aredis and product_id:
+        async def _load_demand_signals() -> Tuple[int, str]:
+            from core.redis_client import get_async_redis_client
+            aredis = await get_async_redis_client()
+            if not (aredis and product_id):
+                return 0, "normal"
             try:
                 pipe = aredis.pipeline()
                 pipe.keys(f"lock:inv:{product_id}*")
                 pipe.get(f"views:{product_id}")
                 pipe_res = await pipe.execute()
-                locks = pipe_res[0] or []
-                active_locks = len(locks)
+                locks = len(pipe_res[0] or [])
                 views = pipe_res[1]
-                if (views and int(views) > 15) or active_locks > 0:
-                    velocity = "high"
+                return locks, ("high" if (views and int(views) > 15) or locks > 0 else "normal")
             except Exception as exc:
                 _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
+                return 0, "normal"
 
-        # 3. Buyer Real-Time Loyalty Tier & Historical LTV
-        tier, tier_concession, user_ltv, order_count = await acompute_user_loyalty(user_id)
+        # The four reads are independent; they previously ran back to back (one network round trip each).
+        row_res, unit_cost, demand_res, loyalty_res = await asyncio.gather(
+            _load_catalog_row(),
+            get_unit_cost(product_id),
+            _load_demand_signals(),
+            acompute_user_loyalty(user_id),
+            return_exceptions=True,
+        )
+        if isinstance(unit_cost, BaseException):
+            raise unit_cost
+        if isinstance(loyalty_res, BaseException):
+            raise loyalty_res
+        if isinstance(row_res, BaseException):
+            log_debug_telemetry("swarm_sku_query_fallback", {"error": str(row_res)})
+        elif row_res:
+            cat = row_res[0] or category
+            in_stock = bool(row_res[1])
+            stock_depth = int(row_res[2] or 0)
+            if row_res[3] and float(row_res[3]) > 0:
+                orig_price = float(row_res[3])
+        active_locks, velocity = ("0", "normal") if isinstance(demand_res, BaseException) else demand_res
+        active_locks = int(active_locks)
+        tier, tier_concession, user_ltv, order_count = loyalty_res
 
         # 4. Statutory GST rate / HSN (O(1) lookups) and the cost-derived reservation floor
         gst_rate = get_gst_rate(cat)

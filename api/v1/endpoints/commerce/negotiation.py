@@ -1,7 +1,8 @@
 """Commerce API: negotiation."""
 import asyncio
-from typing import Any, Dict, List
-from fastapi import APIRouter, Depends, HTTPException, status
+import time
+from typing import Any, Dict, List, Tuple
+from fastapi import APIRouter, Depends, HTTPException, Response, status
 from core.config import settings
 from core.telemetry import log_debug_telemetry
 from services.negotiation_guardrails import tranche_offer
@@ -81,14 +82,17 @@ async def _fetch_alternative_skus(product: Dict[str, Any], product_id: str, targ
                 SELECT id, sku, title, category, price_inr, metadata
                 FROM public.products
                 WHERE in_stock = true
-                  AND LOWER(category) = LOWER(:cat)
+                  AND category = :cat
                   AND id != :curr_id
+                  AND price_inr BETWEEN :lo AND :hi
                 ORDER BY ABS(price_inr - :target_price) ASC
                 LIMIT 2
             """)
             alt_res = await db_alt.execute(sql_alt, {
                 "cat": product.get("category", "Electronics"),
                 "target_price": target_price,
+                "lo": target_price * 0.5,
+                "hi": target_price * 2.0,
                 "curr_id": product_id,
             })
             return [dict(r) for r in alt_res.mappings().all()]
@@ -97,9 +101,26 @@ async def _fetch_alternative_skus(product: Dict[str, Any], product_id: str, targ
         return []
 
 
+class _StageTimer:
+    """Per-stage wall time, exposed as a Server-Timing header so slow stages are visible without log access."""
+
+    def __init__(self) -> None:
+        self._last = time.perf_counter()
+        self.stages: List[Tuple[str, float]] = []
+
+    def mark(self, name: str) -> None:
+        now = time.perf_counter()
+        self.stages.append((name, (now - self._last) * 1000.0))
+        self._last = now
+
+    def header(self) -> str:
+        return ", ".join(f"{n};dur={d:.0f}" for n, d in self.stages)
+
+
 @router.post("/negotiate", summary="Negotiate Price via 3-Agent Autonomous Swarm")
 async def negotiate_price(
     req: NegotiateRequest,
+    response: Response,
     caller: AuthenticatedIdentity = Depends(get_verified_caller)
 ):
     from agents.swarm import DYNAMIC_AGENT_REGISTRY, MarginOptimizerAgent, AdaptiveCriticAgent, NegotiatorAgent
@@ -111,8 +132,9 @@ async def negotiate_price(
     import uuid
     import math
 
+    timer = _StageTimer()
+    response.headers["Timing-Allow-Origin"] = "*"
     uid = caller.user_id if caller and caller.user_id else "usr_shopper"
-    shopper_profile = await memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id)
 
     product = _PRODUCT_CACHE.get(req.product_id)
     if not product:
@@ -135,6 +157,7 @@ async def negotiate_price(
             _PRODUCT_CACHE[req.product_id] = product
     if not product:
         raise HTTPException(status_code=404, detail="Product not found")
+    timer.mark("product")
 
     orig_price = float(product.get("price_inr") or product.get("price") or 0.0)
     if orig_price < 1000.0:
@@ -200,18 +223,23 @@ async def negotiate_price(
         if alt_target is None and req.offer:
             from agents.swarm import parse_negotiation_offer as _parse_offer
             alt_target = _parse_offer(str(req.offer), orig_price)[0]
-        alt_skus = await _fetch_alternative_skus(product, req.product_id, alt_target or orig_price)
+        timer.mark("validate")
 
-        # Step 1: MarginOptimizerAgent
+        # Profile, alternatives and the margin floor read independent stores; run them together.
         margin_agent = DYNAMIC_AGENT_REGISTRY.get("margin_optimizer") or MarginOptimizerAgent()
-        margin_res = await margin_agent.handle_reserve_floor({
-            "product_id": req.product_id,
-            "price": orig_price,
-            "user_id": user_id,
-            "category": product.get("category", "Tech Accessories"),
-            "in_stock": product.get("in_stock", True),
-            "stock_quantity": product.get("stock_quantity", 15)
-        })
+        shopper_profile, alt_skus, margin_res = await asyncio.gather(
+            memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id),
+            _fetch_alternative_skus(product, req.product_id, alt_target or orig_price),
+            margin_agent.handle_reserve_floor({
+                "product_id": req.product_id,
+                "price": orig_price,
+                "user_id": user_id,
+                "category": product.get("category", "Tech Accessories"),
+                "in_stock": product.get("in_stock", True),
+                "stock_quantity": product.get("stock_quantity", 15)
+            }),
+        )
+        timer.mark("profile_alts_margin")
 
         calculated_tier = margin_res.get("loyalty_tier") or caller.tier or "STANDARD"
 
@@ -248,7 +276,9 @@ async def negotiate_price(
                 for a in alt_skus
             ],
         }
+        timer.mark("critic")
         result = await negotiator_agent.handle_propose_price(params)
+        timer.mark("negotiator")
         if result.get("error") == "session_not_owned":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This negotiation session belongs to another account.")
 
@@ -307,19 +337,6 @@ async def negotiate_price(
                 f"Quantity: {quantity} · Loyalty tier: {calculated_tier}",
             ],
         }
-
-        # Retrieve user store credit balance and profile context
-        store_credit_bal = 0.0
-        try:
-            from database.models import AsyncSessionLocal, UserSettingRecord
-            from sqlalchemy import select
-            if AsyncSessionLocal is not None and user_id:
-                async with AsyncSessionLocal() as db_u:
-                    u_rec = (await db_u.execute(select(UserSettingRecord).where(UserSettingRecord.user_id == user_id))).scalars().first()
-                    if u_rec and u_rec.store_credit_balance_inr:
-                        store_credit_bal = float(u_rec.store_credit_balance_inr)
-        except Exception:
-            pass
 
         # Alternatives were retrieved before negotiation (same-category, in-stock, near the buyer's target).
         target_offer = user_num_offer or proposed_price
@@ -479,6 +496,7 @@ async def negotiate_price(
             "timestamp": time.time()
         }
         deal_str = json.dumps(lease_payload)
+        timer.mark("build_cards")
 
         from core.redis_client import get_async_redis_client
         aredis = await get_async_redis_client()
@@ -526,6 +544,8 @@ async def negotiate_price(
         except Exception as ep_err:
             log_debug_telemetry("episodic_record_skipped", {"error": str(ep_err)})
 
+        timer.mark("persist")
+        response.headers["Server-Timing"] = timer.header()
         return {
             "status": "success",
             "negotiation_lease_id": lease_id,

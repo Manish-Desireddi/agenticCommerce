@@ -30,12 +30,12 @@ interface LiveAgentTelemetryDrawerProps {
 }
 
 const AGENT_SPEC = [
-  { id: 'orchestrator', name: 'Master Orchestrator', role: 'Coordination & Synthesis', color: 'text-blade-primary-accent', border: 'border-[#0052FF]', icon: Network },
-  { id: 'commerce', name: 'CommerceAgent', role: 'Item Discovery & Stock', color: 'text-amber-400', border: 'border-[#D97706]', icon: ShoppingBag },
-  { id: 'retention', name: 'RetentionAgent', role: 'Policy & Claims', color: 'text-emerald-400', border: 'border-[#059669]', icon: ShieldCheck },
-  { id: 'rollback', name: 'SagaRollback', role: 'Order Verification & Compensation', color: 'text-orange-400', border: 'border-[#D97706]', icon: RotateCcw },
-  { id: 'mandate_executor', name: 'MandateExecutor', role: 'Recurring Delivery & Settlement', color: 'text-blue-400', border: 'border-[#0052FF]', icon: CalendarClock },
-  { id: 'negotiator', name: 'NegotiatorAgent', role: 'Pricing & Margin Optimization', color: 'text-rose-400', border: 'border-[#DC2626]', icon: Scale },
+  { id: 'orchestrator', name: 'Lead Agent', role: 'Plans the work and combines answers', color: 'text-blade-primary-accent', border: 'border-[#0052FF]', icon: Network },
+  { id: 'commerce', name: 'Shopping Agent', role: 'Finds products and checks stock', color: 'text-amber-400', border: 'border-[#D97706]', icon: ShoppingBag },
+  { id: 'retention', name: 'Returns Agent', role: 'Return rules and claims', color: 'text-emerald-400', border: 'border-[#059669]', icon: ShieldCheck },
+  { id: 'rollback', name: 'Refund Safety Net', role: 'Undoes failed payments', color: 'text-orange-400', border: 'border-[#D97706]', icon: RotateCcw },
+  { id: 'mandate_executor', name: 'Scheduled Payments Agent', role: 'Repeat orders and payments', color: 'text-blue-400', border: 'border-[#0052FF]', icon: CalendarClock },
+  { id: 'negotiator', name: 'Price Negotiator', role: 'Haggles within the seller\'s limits', color: 'text-rose-400', border: 'border-[#DC2626]', icon: Scale },
 ];
 
 export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> = ({
@@ -98,7 +98,7 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
                 <div>
                   <div className="flex items-center gap-2">
                     <h2 className="text-sm font-bold tracking-tight text-white uppercase">
-                      Live Agent Telemetry
+                      Live Agent Activity
                     </h2>
                     <span
                       className={`inline-flex items-center gap-1 px-1.5 py-0.5 rounded text-[9px] font-mono uppercase ${
@@ -145,7 +145,7 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
               </div>
               <div className="p-2.5 rounded-[5px] bg-[#141414] border border-[#27272A]">
                 <span className="text-[10px] font-mono text-slate-400 block uppercase">
-                  Active Mandates
+                  Scheduled Payments
                 </span>
                 <span className="text-sm font-black font-mono text-blue-400">
                   {stats.recurring_mandates_count}
@@ -206,7 +206,7 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
                     className="p-2.5 rounded-[4px] bg-[#1E1E1E] border border-[#27272A] space-y-1 text-slate-300"
                   >
                     <div className="flex items-center justify-between text-[10px] text-slate-400">
-                      <span className="font-bold text-[#0052FF]">{m.agent || m.source || 'Agent Swarm'}</span>
+                      <span className="font-bold text-[#0052FF]">{m.agent || m.source || 'Agent'}</span>
                       <span>{m.timestamp ? new Date(m.timestamp).toLocaleTimeString() : 'now'}</span>
                     </div>
                     <p className="text-xs text-slate-200 leading-relaxed break-words">
@@ -219,8 +219,8 @@ export const LiveAgentTelemetryDrawer: React.FC<LiveAgentTelemetryDrawerProps> =
 
             {/* Footer */}
             <div className="p-3 bg-[#0052FF] border-t border-[#27272A] flex items-center justify-between text-[11px] font-mono text-slate-400">
-              <span>Protocol: ReAct A2A Mesh</span>
-              <span className="text-emerald-400">Zero Synthetic Mocks</span>
+              <span>Agents share updates live</span>
+              <span className="text-emerald-400">Live data only</span>
             </div>
           </motion.div>
         </div>
@@ -247,7 +247,7 @@ export const LiveAgentTelemetryPanel: React.FC = () => {
         <div className="flex items-center gap-2">
           <Activity className="w-4 h-4 text-[#0052FF] animate-pulse" />
           <h3 className="text-xs font-bold font-mono uppercase tracking-wide">
-            Live ReAct Agent Execution Graph
+            Live Agent Steps
           </h3>
         </div>
         <span
@@ -296,7 +296,7 @@ export const LiveAgentTelemetryPanel: React.FC = () => {
               className="p-2 rounded bg-[#1E1E1E] border border-[#27272A] text-[11px] text-slate-300"
             >
               <div className="flex items-center justify-between text-[9px] text-slate-400">
-                <span className="font-bold text-[#0052FF]">{m.agent || m.source || 'Agent Swarm'}</span>
+                <span className="font-bold text-[#0052FF]">{m.agent || m.source || 'Agent'}</span>
                 <span>{m.timestamp ? new Date(m.timestamp).toLocaleTimeString() : 'now'}</span>
               </div>
               <p className="text-[11px] text-slate-200 truncate mt-0.5">

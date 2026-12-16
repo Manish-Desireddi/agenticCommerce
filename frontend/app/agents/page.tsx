@@ -13,13 +13,19 @@ import { useVisibleInterval } from '@/hooks/useVisibleInterval';
 import { sharedA2AStream } from '@/utils/sharedA2AStream';
 import { BreadcrumbNav } from '@/components/BreadcrumbNav';
 
+// Backend method names look like "tools/call" or "rag_search"; show them as short sentences.
+const friendlyLabel = (raw: unknown): string => {
+  const text = String(raw ?? '').replace(/[._/]+/g, ' ').replace(/\s+/g, ' ').trim();
+  return text ? text.charAt(0).toUpperCase() + text.slice(1) : 'Update';
+};
+
 const AGENTS = [
-  { id: 'orchestrator', name: 'Master Orchestrator', role: 'Plans and combines answers', color: 'text-blade-primary-accent', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
-  { id: 'commerce', name: 'Commerce Agent', role: 'Finds products', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
-  { id: 'retention', name: 'Retention Agent', role: 'Checks return rules', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
+  { id: 'orchestrator', name: 'Lead Agent', role: 'Plans the work and combines answers', color: 'text-blade-primary-accent', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
+  { id: 'commerce', name: 'Shopping Agent', role: 'Finds products and checks stock', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
+  { id: 'retention', name: 'Returns Agent', role: 'Checks return and refund rules', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
   { id: 'rollback', name: 'Refund Safety Net', role: 'Undoes failed payments', color: 'text-orange-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: RotateCcw },
-  { id: 'mandate_executor', name: 'Mandate Executor', role: 'Handles scheduled payments', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: CalendarClock },
-  { id: 'negotiator', name: 'Negotiator Agent', role: 'Negotiates price', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
+  { id: 'mandate_executor', name: 'Scheduled Payments Agent', role: 'Runs repeat orders and payments', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: CalendarClock },
+  { id: 'negotiator', name: 'Price Negotiator', role: 'Haggles within the seller\'s limits', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
 ];
 
 export default function AgentTracePage() {
@@ -206,11 +212,11 @@ export default function AgentTracePage() {
       }
 
       const data = await res.json();
-      toast.success(data.message || 'Saga Rollback RPC dispatched successfully');
-      triggerSuccessModal({ message: 'Saga Rollback RPC sent to backend' });
+      toast.success(data.message || 'Reversal check started');
+      triggerSuccessModal({ message: 'Reversal check started' });
     } catch (err: any) {
       console.error('[Agents/Page] Failed to trigger Saga Rollback:', err);
-      toast.error(`Saga Rollback failed: ${err.message || 'Unknown network disruption'}`);
+      toast.error(`Reversal check failed: ${err.message || 'Unknown network disruption'}`);
     } finally {
       setIsSyncing(false);
     }
@@ -233,11 +239,11 @@ export default function AgentTracePage() {
       }
 
       const data = await res.json();
-      toast.success(data.message || 'Batch Mandate Execution triggered successfully');
-      triggerSuccessModal({ message: 'Batch Mandate Execution triggered' });
+      toast.success(data.message || 'Scheduled payments started');
+      triggerSuccessModal({ message: 'Scheduled payments started' });
     } catch (err: any) {
       console.error('[Agents/Page] Failed to execute batch mandates:', err);
-      toast.error(`Batch Mandates failed: ${err.message || 'Unknown network disruption'}`);
+      toast.error(`Scheduled payments failed: ${err.message || 'Unknown network disruption'}`);
     } finally {
       setIsBatching(false);
     }
@@ -250,7 +256,7 @@ export default function AgentTracePage() {
           <BreadcrumbNav items={[{ label: 'Agent Activity' }]} />
           <PageBanner
             title="How the Agents Work Together"
-            description="Monitor live multi-agent task routing, tool calls, and safety checks in real time."
+            description="Watch the shopping agents pass work to each other and check each other's answers, live."
             badgeText="Live Activity"
             BadgeIcon={Activity}
           >
@@ -261,13 +267,13 @@ export default function AgentTracePage() {
                 className="h-9 flex items-center gap-2 px-3.5 blade-btn-primary text-xs font-mono rounded-md transition-all disabled:opacity-50 cursor-pointer"
               >
                 {isDispatchingSwarm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Network className="w-3.5 h-3.5" />}
-                {isDispatchingSwarm ? 'Dispatching...' : 'Dispatch Live Swarm Task'}
+                {isDispatchingSwarm ? 'Starting...' : 'Run a live demo task'}
               </button>
               <button 
                 onClick={() => { setMessages([]); setIsPlaying(!isPlaying); }}
                 className="h-9 flex items-center gap-2 px-3.5 blade-btn-primary text-xs font-mono rounded-md transition-all cursor-pointer"
               >
-                {isPlaying ? 'Pause Trace' : 'Restart Trace'}
+                {isPlaying ? 'Pause' : 'Restart'}
               </button>
             </div>
           </PageBanner>
@@ -309,14 +315,14 @@ export default function AgentTracePage() {
                     </div>
                     
                     <div className="flex-1 w-full bg-[#0A0A0A] rounded p-2.5 font-mono text-xs overflow-x-auto border border-[#27272A] text-blade-text-primary min-w-0 max-w-full flex flex-wrap items-center gap-1.5">
-                      <span className="text-[#0052FF] font-semibold">"{msg.method}"</span>
+                      <span className="text-[#0052FF] font-semibold">{friendlyLabel(msg.method)}</span>
                       {msg.params && typeof msg.params === 'object' && !Array.isArray(msg.params) ? (
                         Object.entries(msg.params).map(([k, v]) => (
                           <span
                             key={k}
                             className="bg-[#141414] border border-[#27272A] px-2 py-0.5 rounded font-mono text-2xs text-[#A1A1AA]"
                           >
-                            <span className="text-[#71717A]">{k}:</span>{' '}
+                            <span className="text-[#71717A]">{friendlyLabel(k)}:</span>{' '}
                             <span className="text-[#FAFAFA] font-medium">
                               {typeof v === 'object' ? JSON.stringify(v) : String(v)}
                             </span>
@@ -350,13 +356,13 @@ export default function AgentTracePage() {
 
         <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6">
           <h3 className="text-sm font-mono text-blade-text-muted uppercase tracking-wider mb-6 flex items-center gap-2">
-            <Activity className="w-4 h-4" /> Background jobs & environment
+            <Activity className="w-4 h-4" /> Background activity
           </h3>
           <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
             <div className="p-4 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
               <div className="flex items-center gap-2 mb-2 text-rose-500">
                 <Scale className="w-5 h-5" />
-                <h4 className="font-bold text-sm">Negotiator Agent</h4>
+                <h4 className="font-bold text-sm">Price Negotiator</h4>
               </div>
               <p className="text-xs text-blade-text-muted font-mono mb-3">Active Pricing Sessions</p>
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
@@ -380,9 +386,9 @@ export default function AgentTracePage() {
                 <RotateCcw className="w-5 h-5" />
                 <h4 className="font-bold text-sm">Refund Safety Net</h4>
               </div>
-              <p className="text-xs text-blade-text-muted font-mono mb-3">Pending Reversals</p>
+              <p className="text-xs text-blade-text-muted font-mono mb-3">Payments waiting to be undone</p>
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
-                {swarmStats.pending_reversals} <span className="text-xs text-blade-text-muted">txns</span>
+                {swarmStats.pending_reversals} <span className="text-xs text-blade-text-muted">payments</span>
               </div>
 {isMerchantAdmin && (
               <button
@@ -400,9 +406,9 @@ export default function AgentTracePage() {
             <div className="p-4 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
               <div className="flex items-center gap-2 mb-2 text-blue-500">
                 <Key className="w-5 h-5" />
-                <h4 className="font-bold text-sm">MandateExecutor</h4>
+                <h4 className="font-bold text-sm">Scheduled Payments Agent</h4>
               </div>
-              <p className="text-xs text-blade-text-muted font-mono mb-3">Recurring Mandates Queue</p>
+              <p className="text-xs text-blade-text-muted font-mono mb-3">Scheduled payments waiting</p>
               <div className="text-2xl font-mono text-blade-text-primary pb-5 leading-normal">
                 {swarmStats.recurring_mandates_count} <span className="text-xs text-blade-text-muted">jobs</span>
               </div>

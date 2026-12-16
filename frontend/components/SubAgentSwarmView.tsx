@@ -37,7 +37,7 @@ const INITIAL_SEARCH_SWARM: SubAgentRecord[] = [
 export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
   subagents = [],
   totalLatencyMs = 0,
-  strategy = 'Dynamic ReAct Tool-Calling Multi-Agent Swarm'
+  strategy = 'Helper agents'
 }) => {
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
   const [telemetryAgents, setTelemetryAgents] = useState<SubAgentRecord[]>([]);
@@ -94,14 +94,14 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider font-mono">
-                Dynamic Sub-Agent Swarm
+                Helper Agents
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-[4px] bg-[#1E1E1E] text-[#A1A1AA] border border-[#27272A] font-semibold">
-                {activeSubagents.length} Ephemeral Workers
+                {activeSubagents.length} helpers
               </span>
             </div>
             <span className="text-[11px] text-[#71717A] font-mono">
-              Tool-calling agents • OpenRouter
+              Short-lived agents, one task each
             </span>
           </div>
         </div>
@@ -109,7 +109,7 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
         {activeLatency > 0 && (
           <div className="flex items-center gap-1.5 px-2.5 py-1 rounded-[5px] bg-[#1E1E1E] border border-[#27272A] text-[11px] font-mono text-[#FAFAFA]">
             <Clock className="w-3.5 h-3.5 text-[#0052FF]" />
-            <span>Swarm Latency:</span>
+            <span>Total time:</span>
             <span className="text-[#0052FF] font-bold">{Math.round(activeLatency)}ms</span>
           </div>
         )}
@@ -146,7 +146,7 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
                 </div>
 
                 <div className="text-[10px] text-[#71717A] mb-2 truncate">
-                  <span className="text-[#FAFAFA] font-semibold">Tool:</span> {agent.tool_invoked}
+                  <span className="text-[#FAFAFA] font-semibold">Used:</span> {agent.tool_invoked}
                 </div>
 
                 <p className="text-[11px] text-[#A1A1AA] line-clamp-2 leading-tight font-sans mb-2">
@@ -158,7 +158,7 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
                 onClick={() => setExpandedAgent(isExpanded ? null : agent.agent_id)}
                 className="pt-2 border-t border-[#27272A] flex items-center justify-between text-[10px] text-[#0052FF] hover:text-[#0043D1] transition-colors cursor-pointer"
               >
-                <span>{isExpanded ? 'Hide Trace' : 'Inspect Telemetry'}</span>
+                <span>{isExpanded ? 'Hide details' : 'Show details'}</span>
                 {isExpanded ? <ChevronUp className="w-3 h-3" /> : <ChevronDown className="w-3 h-3" />}
               </button>
 

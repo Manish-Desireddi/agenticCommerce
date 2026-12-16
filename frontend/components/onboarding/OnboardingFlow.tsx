@@ -69,7 +69,7 @@ export const OnboardingFlow: React.FC = () => {
           <motion.div variants={staggerItem}>
             <span className="inline-flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-[#141414] text-blade-primary-accent text-[11px] font-mono font-semibold uppercase tracking-widest border border-[#27272A]">
               <Network className="w-3.5 h-3.5" />
-              Agentic Commerce Engine &bull; System Walkthrough
+              Agentic Commerce &bull; Guided Tour
             </span>
           </motion.div>
 
@@ -86,21 +86,20 @@ export const OnboardingFlow: React.FC = () => {
             variants={staggerItem}
             className="text-sm sm:text-base text-[#A1A1AA] max-w-2xl mx-auto leading-relaxed"
           >
-            Explore the four foundational pillars of our production multi-agent commerce architecture.
-            Test live hybrid vector retrieval, bilateral price bargaining, multi-tranche escrow settlement,
-            and deterministic post-purchase policy adjudication with 1-click live scenario deep-links.
+            See how shopping agents work in four steps: finding products, bargaining on price, paying in parts,
+            and settling returns by the written rules. Each step has a button that opens the real thing.
           </motion.p>
 
           <motion.div variants={staggerItem}>
             <div className="flex flex-wrap items-center justify-center gap-3 sm:gap-6 text-xs font-mono text-[#A1A1AA] pt-1">
               <span className="flex items-center gap-1.5 bg-[#1E1E1E] px-3 py-1.5 rounded-md border border-[#27272A]">
-                <Database className="w-3.5 h-3.5 text-blade-primary-accent" /> {totalCountDisplay} Unique SKUs
+                <Database className="w-3.5 h-3.5 text-blade-primary-accent" /> {totalCountDisplay} products
               </span>
               <span className="flex items-center gap-1.5 bg-[#1E1E1E] px-3 py-1.5 rounded-md border border-[#27272A]">
-                <Cpu className="w-3.5 h-3.5 text-blade-primary-accent" /> pgvector + FTS Hybrid
+                <Cpu className="w-3.5 h-3.5 text-blade-primary-accent" /> Search by meaning and keywords
               </span>
               <span className="flex items-center gap-1.5 bg-[#1E1E1E] px-3 py-1.5 rounded-md border border-[#27272A]">
-                <ShieldCheck className="w-3.5 h-3.5 text-blade-primary-accent" /> Zero-Mock Gating
+                <ShieldCheck className="w-3.5 h-3.5 text-blade-primary-accent" /> Real backend, no fakes
               </span>
             </div>
           </motion.div>
@@ -112,10 +111,10 @@ export const OnboardingFlow: React.FC = () => {
         <div className="max-w-6xl mx-auto space-y-12">
           <div className="text-center space-y-3">
             <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#141414] text-blade-primary-accent text-[10px] font-mono font-semibold uppercase tracking-widest border border-[#27272A]">
-              <Sliders className="w-3 h-3" /> 4-Stage Interactive Architecture
+              <Sliders className="w-3 h-3" /> 4 steps to try
             </span>
             <h2 className="text-2xl sm:text-4xl font-bold text-[#FAFAFA]">
-              Core Engine <span className="text-blade-primary-accent">Workflows</span>
+              How it <span className="text-blade-primary-accent">Workflows</span>
             </h2>
             <p className="text-[#A1A1AA] max-w-2xl mx-auto text-sm leading-relaxed">
               Each stage runs against the live backend. Pick a scenario below to send a real request.
@@ -133,15 +132,15 @@ export const OnboardingFlow: React.FC = () => {
                   <span className="text-[10px] font-mono text-white bg-[#0052FF] px-2.5 py-1 rounded font-bold">
                     STAGE 01 &bull; SEARCH
                   </span>
-                  <span className="text-[11px] font-mono text-[#A1A1AA]">Hybrid Retrieval</span>
+                  <span className="text-[11px] font-mono text-[#A1A1AA]">Search</span>
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
                     <Database className="w-5 h-5 text-blade-primary-accent" />
-                    Smart Catalog Search &amp; Discovery
+                    Find products in plain language
                   </h3>
                   <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-                    Search natural-language queries across {totalCountDisplay} products. Set hard price caps (like 'under ₹5,000') and explore matching bundles with instant similarity scoring.
+                    Search natural-language queries across {totalCountDisplay} products. Set hard price caps (like 'under ₹5,000') and see matching bundles ranked by how close they are.
                   </p>
                 </div>
                 <div className="space-y-2 pt-2 border-t border-[#27272A]">
@@ -150,12 +149,12 @@ export const OnboardingFlow: React.FC = () => {
                     <span className="text-[#FAFAFA]">boAt earbuds under ₹5,000</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Pipeline Latency:</span>
-                    <span className="text-blade-primary-accent">&lt; 50ms P95</span>
+                    <span className="text-[#A1A1AA]">Typical reply time:</span>
+                    <span className="text-blade-primary-accent">under 50 ms</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Noise Gate:</span>
-                    <span className="text-[#059669]">Strict &lt; 35.0% Refusal</span>
+                    <span className="text-[#A1A1AA]">Off-topic searches:</span>
+                    <span className="text-[#059669]">Politely declined</span>
                   </div>
                 </div>
               </div>
@@ -181,10 +180,10 @@ export const OnboardingFlow: React.FC = () => {
                 <div>
                   <h3 className="text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
                     <Scale className="w-5 h-5 text-blade-primary-accent" />
-                    Automated Price Negotiation
+                    Negotiate the price
                   </h3>
                   <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-                    Ask for volume discounts on bulk and multi-item orders. The engine calculates fair pricing within safe merchant margins and locks your negotiated rate with a timed lease.
+                    Ask for volume discounts on bulk and multi-item orders. The agent offers a fair price the seller can afford, then holds your rate for a limited time.
                   </p>
                 </div>
                 <div className="space-y-2 pt-2 border-t border-[#27272A]">
@@ -193,12 +192,12 @@ export const OnboardingFlow: React.FC = () => {
                     <span className="text-[#FAFAFA]">Volume Bundle Discount</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Margin Guardrail:</span>
-                    <span className="text-[#FAFAFA]">Strict Floor Verification</span>
+                    <span className="text-[#A1A1AA]">Price floor:</span>
+                    <span className="text-[#FAFAFA]">Never below cost</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Lease Protocol:</span>
-                    <span className="text-[#059669]">HMAC-Signed Lease TTL</span>
+                    <span className="text-[#A1A1AA]">Price lock:</span>
+                    <span className="text-[#059669]">Signed, time-limited</span>
                   </div>
                 </div>
               </div>
@@ -219,25 +218,25 @@ export const OnboardingFlow: React.FC = () => {
                   <span className="text-[10px] font-mono text-white bg-[#059669] px-2.5 py-1 rounded font-bold">
                     STAGE 03 &bull; SETTLEMENT
                   </span>
-                  <span className="text-[11px] font-mono text-[#A1A1AA]">Split Payments</span>
+                  <span className="text-[11px] font-mono text-[#A1A1AA]">Pay in parts</span>
                 </div>
                 <div>
                   <h3 className="text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
                     <CalendarClock className="w-5 h-5 text-emerald-400" />
-                    Milestone-Safe Split Payments
+                    Split your payment
                   </h3>
                   <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-                    Pay in up to 3 milestone tranches for orders up to ₹40,000, or pay from your store credit wallet. Every order includes GST breakdowns and digital receipts.
+                    Pay in up to 3 instalments for orders up to ₹40,000, or pay from your store credit wallet. Every order includes GST breakdowns and digital receipts.
                   </p>
                 </div>
                 <div className="space-y-2 pt-2 border-t border-[#27272A]">
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-[#A1A1AA]">Target Scenario:</span>
-                    <span className="text-[#FAFAFA]">Inline Checkout &amp; Escrow</span>
+                    <span className="text-[#FAFAFA]">Checkout in parts</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">High-Ticket Tranches:</span>
-                    <span className="text-[#059669]">&le; ₹40,000 Milestones</span>
+                    <span className="text-[#A1A1AA]">Pay in parts up to:</span>
+                    <span className="text-[#059669]">₹40,000 orders</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-[#A1A1AA]">Single Order Limit:</span>
@@ -267,24 +266,24 @@ export const OnboardingFlow: React.FC = () => {
                 <div>
                   <h3 className="text-lg font-bold text-[#FAFAFA] flex items-center gap-2">
                     <ShieldCheck className="w-5 h-5 text-amber-400" />
-                    Policy-Grounded Returns &amp; Refunds
+                    Returns and refunds by the book
                   </h3>
                   <p className="text-xs text-[#A1A1AA] mt-2 leading-relaxed">
-                    Submit return or refund requests with instant policy adjudication. Perishable dairy claims get fast-tracked, while electronics and apparel follow clear warranty schedules.
+                    Submit a return or refund request and get a decision based on the written policy. Perishable dairy claims get fast-tracked, while electronics and apparel follow clear warranty schedules.
                   </p>
                 </div>
                 <div className="space-y-2 pt-2 border-t border-[#27272A]">
                   <div className="flex items-center justify-between text-xs font-mono">
                     <span className="text-[#A1A1AA]">Target Scenario:</span>
-                    <span className="text-[#FAFAFA]">Order Dispute &amp; Policy Adjudication</span>
+                    <span className="text-[#FAFAFA]">Return or refund claim</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Store Credit Parity:</span>
-                    <span className="text-[#059669]">100% Face Value (0% Fee)</span>
+                    <span className="text-[#A1A1AA]">Store credit:</span>
+                    <span className="text-[#059669]">Full value, no fee</span>
                   </div>
                   <div className="flex items-center justify-between text-xs font-mono">
-                    <span className="text-[#A1A1AA]">Dairy Window:</span>
-                    <span className="text-[#FAFAFA]">Deterministic 24h Expiry</span>
+                    <span className="text-[#A1A1AA]">Fresh food:</span>
+                    <span className="text-[#FAFAFA]">24-hour window</span>
                   </div>
                 </div>
               </div>
@@ -306,17 +305,17 @@ export const OnboardingFlow: React.FC = () => {
         <div className="max-w-4xl mx-auto space-y-8 w-full text-center">
           <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-[#141414] text-blade-primary-accent text-[10px] font-mono font-semibold uppercase tracking-widest border border-[#27272A]">
             <CheckCircle2 className="w-3 h-3 text-[#059669]" />
-            Statutory Compliance &amp; Verification
+            Built to the rules
           </span>
           <h2 className="text-2xl sm:text-3xl font-bold text-[#FAFAFA]">
-            Production Architectural Standards
+            What is under the hood
           </h2>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-4">
             {[
-              { label: 'Unique Real SKUs', value: totalCountDisplay, sub: 'Zero Title Clones' },
-              { label: 'Statutory GST Slabs', value: '6 Categories', sub: 'HSN 8471/8517/6203' },
-              { label: 'Sub-Agent Swarm', value: '6 Agents', sub: 'ReAct Orchestration' },
-              { label: 'Vector Similarity', value: '384-Dim', sub: 'Pinecone / pgvector' },
+              { label: 'Products', value: totalCountDisplay, sub: 'Each one distinct' },
+              { label: 'GST categories', value: '6', sub: 'Tax shown on every order' },
+              { label: 'Shopping agents', value: '6', sub: 'Each with one job' },
+              { label: 'Search', value: 'By meaning', sub: 'Finds close matches' },
             ].map(({ label, value, sub }) => (
               <div key={label} className="p-4 rounded-md bg-[#141414] border border-[#27272A] text-center">
                 <div className="text-blade-primary-accent font-bold font-mono text-lg">{value}</div>
@@ -333,13 +332,13 @@ export const OnboardingFlow: React.FC = () => {
         <div className="text-center space-y-6 max-w-lg p-8 sm:p-10 rounded-xl bg-[#141414] border border-[#27272A] relative overflow-hidden">
           <div className="relative z-10 space-y-4">
             <div className="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-[#0A0A0A] text-blade-primary-accent text-[10px] font-mono font-semibold uppercase tracking-widest border border-[#27272A]">
-              <ShoppingBag className="w-3 h-3" /> Ready to Experience Agentic Commerce
+              <ShoppingBag className="w-3 h-3" /> Ready to try it?
             </div>
             <h2 className="text-2xl sm:text-3xl font-bold text-[#FAFAFA]">
-              Launch the <span className="text-blade-primary-accent">Shopping Assistant</span>
+              Open the <span className="text-blade-primary-accent">Shopping Assistant</span>
             </h2>
             <p className="text-xs sm:text-sm text-[#A1A1AA] leading-relaxed">
-              Query the {totalCountDisplay}-SKU catalog, inspect real-time knowledge graphs, negotiate prices, and try checkout.
+              Browse {totalCountDisplay} products, see how products relate, negotiate prices, and try checkout.
             </p>
             <div className="pt-2">
               <Link href="/">

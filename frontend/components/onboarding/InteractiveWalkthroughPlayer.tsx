@@ -38,65 +38,65 @@ const STAGES: WalkthroughStage[] = [
   {
     id: 0,
     badge: '01 • SHOPPING ASSISTANT',
-    title: 'Discovery & Bundles',
+    title: 'Find products and bundles',
     route: '/?q=Wrogn%20slim%20denim%20and%20combos',
     ctaLabel: 'Launch Assistant',
     typedText: 'Show Wrogn slim fit denim and matching overshirt under ₹5,000',
     buttonLabel: 'Query',
     resultTitle: 'Wrogn Slim Tapered Stretch Denim + Tartan Overshirt Combo',
-    resultSubtitle: '6 In-Stock Items Matched • 4-Hop Knowledge Graph Hydrated (142ms)',
+    resultSubtitle: '6 in-stock items matched, plus related bundles',
     metrics: [
       { label: 'Primary Match', value: '₹2,999.00', accent: 'text-[#0052FF]' },
       { label: 'Combo Bundle', value: '₹4,898.00', accent: 'text-[#FAFAFA]' },
-      { label: 'Tax Slab', value: 'HSN 6203 (12% GST)' },
+      { label: 'Tax', value: '12% GST' },
     ],
   },
   {
     id: 1,
-    badge: '02 • AUTONOMOUS NEGOTIATOR',
+    badge: '02 • PRICE NEGOTIATOR',
     title: 'Bulk Price Negotiation',
     route: '/products?category=Wearables',
     ctaLabel: 'Try Live Bargaining',
     typedText: 'Startup team bulk order: 10 units @ ₹2,100/unit target budget',
     buttonLabel: 'Submit Offer (₹21,000)',
-    resultTitle: 'Counter-Offer Authorized: ₹2,150/unit (-14% Bulk + Loyalty Concession)',
-    resultSubtitle: 'Includes 3 Empathetic Alternatives: Volume Step-Up, 3-Tranche Split, or In-Budget SKU',
+    resultTitle: 'Counter-offer: ₹2,150 per unit (14% off for bulk and loyalty)',
+    resultSubtitle: 'Also offered: buy more for a better rate, pay in 3 parts, or pick an item within budget',
     metrics: [
-      { label: 'List Subtotal (10x)', value: '₹24,990.00' },
-      { label: 'Authorized Deal', value: '₹21,500.00', accent: 'text-[#FAFAFA]' },
-      { label: '3-Tranche Split', value: '₹7,166.67 Today', accent: 'text-[#0052FF]' },
+      { label: 'List price (10 units)', value: '₹24,990.00' },
+      { label: 'Agreed price', value: '₹21,500.00', accent: 'text-[#FAFAFA]' },
+      { label: '3-part payment', value: '₹7,166.67 today', accent: 'text-[#0052FF]' },
     ],
   },
   {
     id: 2,
-    badge: '03 • MULTI-TRANCHE SETTLEMENT',
+    badge: '03 • SPLIT PAYMENT',
     title: '3-Part Split Checkout',
     route: '/checkout',
     ctaLabel: 'Open Checkout Flow',
-    typedText: 'Authorize Tranche 1 of 3 (₹7,166.67) with HMAC Lease Token',
-    buttonLabel: 'Settle Tranche 1 Now',
-    resultTitle: 'Order Confirmed & Tranche 1 Settled (Status: PAID_PARTIAL)',
-    resultSubtitle: 'Cryptographic Receipt Generated • CGST 9% + SGST 9% Tax Invoice Ready',
+    typedText: 'Pay part 1 of 3 (₹7,166.67) at your locked price',
+    buttonLabel: 'Pay part 1 now',
+    resultTitle: 'Order confirmed, part 1 paid (partly paid)',
+    resultSubtitle: 'Receipt issued • Tax invoice ready (CGST 9% + SGST 9%)',
     metrics: [
-      { label: 'Tranche 1 Paid', value: '₹7,166.67', accent: 'text-[#FAFAFA]' },
-      { label: 'Tranches 2 & 3', value: 'Day 15 & Day 30' },
-      { label: 'Verification Time', value: '1.2s Verified', accent: 'text-[#0052FF]' },
+      { label: 'Part 1 paid', value: '₹7,166.67', accent: 'text-[#FAFAFA]' },
+      { label: 'Parts 2 and 3', value: 'Day 15 and day 30' },
+      { label: 'Checked in', value: '1.2 seconds', accent: 'text-[#0052FF]' },
     ],
   },
   {
     id: 3,
-    badge: '04 • RESOLUTION AGENT',
-    title: 'Instant Claim Resolution',
+    badge: '04 • RETURNS AGENT',
+    title: 'Instant claim decision',
     route: '/resolution',
     ctaLabel: 'Test Resolution Desk',
     typedText: 'Milk bottle seal leaked and arrived sour on delivery (12h elapsed)',
-    buttonLabel: 'Evaluate Claim with Policy Agent',
-    resultTitle: 'APPROVED: 100% Instant Refund (₹120.00) • Zero Return Required',
-    resultSubtitle: 'Day 5+ Perishable Claims & Domain-Mismatched Scam Attempts Automatically Rejected (₹0)',
+    buttonLabel: 'Check my claim',
+    resultTitle: 'Approved: full refund of ₹120.00, no return needed',
+    resultSubtitle: 'Claims on fresh food after 24 hours, or that do not match the order, are declined (₹0)',
     metrics: [
-      { label: '12h Freshness Claim', value: '100% Refund', accent: 'text-[#FAFAFA]' },
-      { label: 'Day 5 Expired Milk', value: 'Rejected (₹0)', accent: 'text-[#DC2626]' },
-      { label: 'Store Credit Option', value: '100% Face Value', accent: 'text-[#0052FF]' },
+      { label: 'Claim at 12 hours', value: '100% Refund', accent: 'text-[#FAFAFA]' },
+      { label: 'Claim on day 5', value: 'Declined (₹0)', accent: 'text-[#DC2626]' },
+      { label: 'Store credit option', value: 'Full value', accent: 'text-[#0052FF]' },
     ],
   },
 ];
@@ -152,14 +152,14 @@ function MiniNegotiationPreview() {
       <div className="p-3 rounded-lg bg-[#1E1E1E] border border-[#27272A] space-y-2">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div className="text-xs font-bold text-[#FAFAFA]">
-            Target: Noise ColorFit Pro 5 (10 Units Bulk)
+            Target: Noise ColorFit Pro 5 (10 units)
           </div>
           <div className="flex items-center gap-1.5">
             <span className="text-[10px] font-mono text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded tabular-nums">
               MRP ₹24,990
             </span>
             <span className="text-[10px] font-mono text-white bg-[#0052FF] border border-transparent px-2 py-0.5 rounded font-bold tabular-nums">
-              3-Part Split: ₹4,500/mo
+              3 parts: ₹4,500/mo
             </span>
           </div>
         </div>
@@ -167,7 +167,7 @@ function MiniNegotiationPreview() {
         <div className="p-2.5 rounded bg-[#0A0A0A] border border-[#059669] flex items-center justify-between gap-2">
           <div className="space-y-0.5">
             <span className="text-[10px] font-mono text-white bg-[#059669] border border-transparent px-2 py-0.5 rounded font-bold">
-              Authorized Counter-Offer: -14% Bulk
+              Counter-offer: 14% off for bulk
             </span>
             <div className="text-sm font-bold font-mono text-[#FAFAFA] tabular-nums">
               ₹2,150.00 / unit <span className="text-xs text-[#A1A1AA]">(Total ₹21,500.00)</span>
@@ -183,7 +183,7 @@ function MiniNegotiationPreview() {
             Step-Up: 15u @ ₹1,999/u
           </span>
           <span className="text-[10px] font-mono text-white bg-[#0052FF] border border-transparent px-2 py-0.5 rounded font-medium tabular-nums">
-            3-Tranche Split: ₹7,166.67 Now
+            3 parts: ₹7,166.67 now
           </span>
           <span className="text-[10px] font-mono text-[#A1A1AA] bg-[#141414] border border-[#27272A] px-2 py-0.5 rounded font-medium tabular-nums">
             Alt: boAt Wave Sigma @ ₹1,799
@@ -199,9 +199,9 @@ function MiniSettlementPreview() {
     <div className="space-y-2.5">
       <div className="p-3 rounded-lg bg-[#1E1E1E] border border-[#27272A] space-y-2.5">
         <div className="flex items-center justify-between text-xs">
-          <span className="font-bold text-[#FAFAFA]">3-Milestone Escrow Payment Schedule</span>
+          <span className="font-bold text-[#FAFAFA]">3-part payment schedule</span>
           <span className="font-mono text-[10px] text-white bg-[#059669] border border-transparent px-2 py-0.5 rounded font-bold">
-            HMAC-SHA256 Signed
+            Signed and secure
           </span>
         </div>
 
@@ -209,39 +209,39 @@ function MiniSettlementPreview() {
           <div className="p-2 rounded bg-[#0A0A0A] border border-[#059669] space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono font-bold text-white bg-[#059669] px-1.5 py-0.2 rounded">
-                Tranche 1
+                Part 1
               </span>
               <span className="text-[10px] text-[#FAFAFA] font-bold">PAID NOW</span>
             </div>
             <div className="text-xs font-mono font-bold text-white tabular-nums">₹7,166.67</div>
-            <div className="text-[10px] text-[#71717A] font-mono">Immediate Settlement</div>
+            <div className="text-[10px] text-[#71717A] font-mono">Paid today</div>
           </div>
 
           <div className="p-2 rounded bg-[#0A0A0A] border border-[#2563EB] space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono font-bold text-white bg-[#0035A8] px-1.5 py-0.2 rounded">
-                Tranche 2
+                Part 2
               </span>
               <span className="text-[10px] text-[#FAFAFA] font-bold">Day 15</span>
             </div>
             <div className="text-xs font-mono font-bold text-white tabular-nums">₹7,166.67</div>
-            <div className="text-[10px] text-[#71717A] font-mono">Auto-Debit on Delivery</div>
+            <div className="text-[10px] text-[#71717A] font-mono">Charged on delivery</div>
           </div>
 
           <div className="p-2 rounded bg-[#0A0A0A] border border-[#27272A] space-y-1">
             <div className="flex items-center justify-between">
               <span className="text-[10px] font-mono font-bold text-[#A1A1AA] bg-[#141414] px-1.5 py-0.2 rounded">
-                Tranche 3
+                Part 3
               </span>
               <span className="text-[10px] text-[#71717A] font-bold">Day 30</span>
             </div>
             <div className="text-xs font-mono font-bold text-white tabular-nums">₹7,166.67</div>
-            <div className="text-[10px] text-[#71717A] font-mono">Warranty Inspection OK</div>
+            <div className="text-[10px] text-[#71717A] font-mono">Checked after delivery</div>
           </div>
         </div>
 
         <div className="flex items-center justify-between text-[11px] font-mono text-[#A1A1AA] pt-1 border-t border-[#27272A]">
-          <span>GST Slab: 18% (CGST 9% + SGST 9%)</span>
+          <span>GST: 18% (CGST 9% + SGST 9%)</span>
           <span className="text-[#FAFAFA] font-bold tabular-nums">₹0.00 Platform Fee</span>
         </div>
       </div>
@@ -265,8 +265,8 @@ function MiniResolutionPreview() {
         {/* Delivery timeline bar */}
         <div className="space-y-1">
           <div className="flex justify-between text-[10px] font-mono text-[#A1A1AA]">
-            <span>Delivered 12h ago (Elapsed &lt; 24h Policy Window)</span>
-            <span className="text-white bg-[#059669] px-1.5 py-0.5 rounded font-bold text-2xs">Within Freshness Window</span>
+            <span>Delivered 12 hours ago (within the 24-hour window)</span>
+            <span className="text-white bg-[#059669] px-1.5 py-0.5 rounded font-bold text-2xs">Within the window</span>
           </div>
           <div className="w-full bg-[#0A0A0A] h-2 rounded-full overflow-hidden flex border border-[#27272A]">
             <div className="bg-[#059669] h-full w-1/2" />
@@ -277,10 +277,10 @@ function MiniResolutionPreview() {
         <div className="p-2.5 rounded bg-[#0A0A0A] border border-[#059669] flex items-center justify-between gap-2">
           <div className="space-y-0.5">
             <div className="text-xs font-bold text-[#FAFAFA]">
-              Remedy: Full Reimbursement ₹120.00
+              Outcome: full refund of ₹120.00
             </div>
             <div className="text-[10px] font-mono text-[#A1A1AA]">
-              Perishable dairy claim authorized &bull; Zero physical return required
+              Fresh food claim approved &bull; no return needed
             </div>
           </div>
           <span className="text-[10px] font-mono text-white bg-[#0052FF] border border-transparent px-2 py-0.5 rounded font-bold shrink-0">
@@ -352,7 +352,7 @@ export const InteractiveWalkthroughPlayer: React.FC = () => {
         <div className="flex items-center gap-2">
           <span className="w-2 h-2 rounded-full bg-[#059669] animate-pulse" />
           <span className="text-[11px] sm:text-xs font-mono uppercase tracking-wider text-[#FAFAFA] font-semibold truncate">
-            Interactive Product Walkthrough • Auto-Simulating Clicks &amp; Prompts
+            Guided tour • plays through each step for you
           </span>
         </div>
         <div className="flex items-center gap-2 shrink-0">
@@ -414,10 +414,10 @@ export const InteractiveWalkthroughPlayer: React.FC = () => {
             <span className="font-mono uppercase">{current.badge} SIMULATION</span>
             <span className="font-mono text-[11px] text-[#0052FF]">
               {phase === 'typing'
-                ? 'Step 1/3: Entering Prompt...'
+                ? 'Step 1 of 3: typing the request...'
                 : phase === 'clicking'
-                  ? 'Step 2/3: Clicking Action...'
-                  : 'Step 3/3: Miniature UI Preview Rendered'}
+                  ? 'Step 2 of 3: pressing the button...'
+                  : 'Step 3 of 3: result'}
             </span>
           </div>
 
@@ -464,7 +464,7 @@ export const InteractiveWalkthroughPlayer: React.FC = () => {
                   <div>
                     <div className="flex items-center gap-2 text-[#FAFAFA] text-xs font-mono font-semibold">
                       <CheckCircle2 className="w-3.5 h-3.5 text-[#059669]" />
-                      <span>LIVE AGENT EXECUTION COMPLETE</span>
+                      <span>DONE</span>
                     </div>
                     <h4 className="text-xs sm:text-sm font-bold text-[#FAFAFA] mt-0.5 truncate">
                       {current.resultTitle}

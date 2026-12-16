@@ -62,6 +62,7 @@ class DealResult:
     failure: Optional[str] = None
     latency_ms: float = 0.0
     model_profile: Optional[str] = None
+    stage_ms: Dict[str, float] = field(default_factory=dict)
 
 
 def _allowed_amounts(deal: BoundedDeal, ctx: DealContext) -> List[float]:
@@ -185,6 +186,7 @@ class DealNegotiator:
         feedback: Optional[List[str]] = None
         bounded: Optional[BoundedDeal] = None
         model: Optional[str] = None
+        stage_ms: Dict[str, float] = {"prep": (time.perf_counter() - start) * 1000.0}
         with trace_span("agent.negotiator.craft", {"round": int(round_no)}):
             for attempt in range(2):
                 user_content = base_user
@@ -194,16 +196,20 @@ class DealNegotiator:
                         + ", ".join(feedback)
                         + "). Rewrite it quoting only prices you are offering."
                     )
+                t_llm = time.perf_counter()
                 try:
                     resp = await self._generate(
                         [{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": user_content}],
                         custom_api_key,
                     )
                 except (asyncio.TimeoutError, TimeoutError):
-                    return self._unavailable(ctx, "LLM_TIMEOUT", start, extra_overrides)
+                    stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
+                    return self._unavailable(ctx, "LLM_TIMEOUT", start, extra_overrides, stage_ms=stage_ms)
                 except Exception as exc:
                     log_debug_telemetry("negotiator_llm_error", {"error": type(exc).__name__})
-                    return self._unavailable(ctx, "LLM_ERROR", start, extra_overrides)
+                    stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
+                    return self._unavailable(ctx, "LLM_ERROR", start, extra_overrides, stage_ms=stage_ms)
+                stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
                 model = getattr(resp, "model_profile", None)
                 try:
                     proposal = DealProposal.model_validate(json.loads(getattr(resp, "content", "") or ""))
@@ -213,6 +219,7 @@ class DealNegotiator:
                 leaks = confidential_figures_in(bounded.message, secrets, _allowed_amounts(bounded, ctx))
                 if not leaks:
                     result = self._from_bounded(bounded, "LLM", None, start, model)
+                    result.stage_ms = stage_ms
                     result.overrides.extend(extra_overrides)
                     return result
                 feedback = sorted(set(leaks))
@@ -226,6 +233,7 @@ class DealNegotiator:
         start: float,
         extra_overrides: Optional[List[str]] = None,
         model: Optional[str] = None,
+        stage_ms: Optional[Dict[str, float]] = None,
     ) -> DealResult:
         list_p = round(float(ctx.list_price_inr), 2)
         return DealResult(
@@ -242,6 +250,7 @@ class DealNegotiator:
             failure=failure,
             latency_ms=(time.perf_counter() - start) * 1000.0,
             model_profile=model,
+            stage_ms=dict(stage_ms or {}),
         )
 
 

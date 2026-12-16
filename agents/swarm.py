@@ -594,7 +594,7 @@ class NegotiatorAgent(BaseAgent):
             "deal_failure": deal.failure,
             "deal_overrides": deal.overrides,
             "hold_reason": floor.hold_reason,
-            "_timings_ms": {"state": round(state_ms), "craft": round((time.perf_counter() - t_craft) * 1000.0), "llm": round(deal.latency_ms)},
+            "_timings_ms": {"state": round(state_ms), "craft": round((time.perf_counter() - t_craft) * 1000.0), "llm": round(deal.latency_ms), **{f"llm_{k}": round(v) for k, v in deal.stage_ms.items()}},
             "prompt_version_tag": nego_version_tag
         }
 

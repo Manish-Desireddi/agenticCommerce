@@ -185,7 +185,7 @@ export default function CommandPalette() {
       {
         id: 'nav-settings',
         category: 'Navigation',
-        title: 'Settings & Cloud LLM',
+        title: 'Settings & AI Model',
         subtitle: 'Configure OpenRouter API keys, custom model selection & spend limits',
         icon: Sliders,
         keywords: ['settings', 'config', 'llm', 'openrouter', 'model', 'api key', 'limits'],

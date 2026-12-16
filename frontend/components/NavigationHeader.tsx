@@ -39,9 +39,9 @@ interface NavigationHeaderProps {
 const NAV_ITEMS = [
   { label: 'Catalog', href: '/products', icon: LayoutGrid },
   { label: 'Orders', href: '/orders', icon: PackageCheck },
-  { label: 'Resolution', href: '/resolution', icon: Scale },
+  { label: 'Returns', href: '/resolution', icon: Scale },
   { label: 'Agents', href: '/agents', icon: Network },
-  { label: 'Docs', href: '/docs', icon: BookOpen },
+  { label: 'How It Works', href: '/docs', icon: BookOpen },
 ];
 
 const CATEGORY_ITEMS = [
@@ -138,7 +138,7 @@ function MobileNavDrawer({
             }`}
           >
             <Sliders className="w-4 h-4 text-[#A1A1AA]" />
-            Settings &amp; Cloud LLM
+            Settings &amp; AI Model
           </Link>
 
           {isDebugMode && (
@@ -490,13 +490,13 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
             {/* Cloud LLM Settings Link - Desktop only (hidden on mobile, accessible in mobile drawer) */}
             <Link
               href="/settings"
-              aria-label="Configure Settings & Cloud LLM"
+              aria-label="Open settings and AI model"
               className={`h-9 w-9 hidden md:inline-flex items-center justify-center rounded-md border text-xs font-mono transition-all active:scale-95 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF] ${
                 pathname === '/settings'
                   ? 'bg-[#141414] border-[#0052FF] text-[#0052FF]'
                   : 'bg-[#1E1E1E] hover:bg-[#141414] border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA]'
               }`}
-              title="Configure Settings & Cloud LLM"
+              title="Open settings and AI model"
             >
               <Sliders className="w-3.5 h-3.5 text-[#71717A]" />
             </Link>

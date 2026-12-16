@@ -161,8 +161,8 @@ export default function CommandPalette() {
       {
         id: 'nav-docs',
         category: 'Navigation',
-        title: 'Architecture Docs',
-        subtitle: 'System flows, CRAG pipelines & Mermaid diagrams',
+        title: 'How It Works',
+        subtitle: 'A plain-language guide with diagrams',
         icon: BookOpen,
         keywords: ['docs', 'architecture', 'mermaid', 'diagrams', 'spec'],
         action: () => {

@@ -83,12 +83,12 @@ export const Footer = () => {
               </li>
               <li>
                 <Link href="/profile" className="hover:text-blade-primary-accent transition-colors">
-                  Loyalty & Mandates
+                  Your Profile
                 </Link>
               </li>
               <li>
                 <Link href="/resolution" className="hover:text-blade-primary-accent transition-colors">
-                  Resolution Desk
+                  Returns & Claims
                 </Link>
               </li>
             </ul>
@@ -97,18 +97,18 @@ export const Footer = () => {
           {/* Col 3: Architecture & Developers (3 Cols) */}
           <div className="lg:col-span-3 space-y-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#FAFAFA] font-mono">
-              Architecture & OSS
+              About
             </h4>
             <ul className="space-y-2 text-xs">
               <li>
                 <Link href="/agents" className="hover:text-blade-primary-accent transition-colors flex items-center gap-1.5">
                   <Activity className="w-3 h-3 text-blade-primary-accent" />
-                  <span>Swarm Orchestrator</span>
+                  <span>Agent Activity</span>
                 </Link>
               </li>
               <li>
                 <Link href="/docs" className="hover:text-blade-primary-accent transition-colors">
-                  Interactive Specifications & API
+                  How It Works
                 </Link>
               </li>
               <li>
@@ -128,24 +128,24 @@ export const Footer = () => {
           {/* Col 4: System Architecture (3 Cols) */}
           <div className="lg:col-span-3 space-y-3">
             <h4 className="text-xs font-bold uppercase tracking-wider text-[#FAFAFA] font-mono">
-              System Architecture
+              Built With
             </h4>
             <div className="space-y-2 text-[11px] font-mono text-[#A1A1AA] leading-tight">
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0052FF] shrink-0" />
-                <span className="text-[#FAFAFA] font-semibold">FastAPI Async + Next.js 16</span>
+                <span className="text-[#FAFAFA] font-semibold">Python backend, Next.js site</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#059669] shrink-0" />
-                <span className="text-[#FAFAFA] font-semibold">Supabase pgvector + RLS</span>
+                <span className="text-[#FAFAFA] font-semibold">Supabase Postgres database</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#D97706] shrink-0" />
-                <span className="text-[#FAFAFA] font-semibold">Upstash Redis Streams</span>
+                <span className="text-[#FAFAFA] font-semibold">Redis for live updates</span>
               </div>
               <div className="flex items-center gap-2">
                 <span className="w-1.5 h-1.5 rounded-full bg-[#0035A8] shrink-0" />
-                <span className="text-[#FAFAFA] font-semibold">JSON-RPC 2.0 MCP</span>
+                <span className="text-[#FAFAFA] font-semibold">Open MCP tool standard</span>
               </div>
             </div>
           </div>
@@ -154,7 +154,7 @@ export const Footer = () => {
         {/* Bottom Bar: Legal & Engine Metadata */}
         <div className="mt-12 pt-6 border-t border-[#27272A] flex flex-col sm:flex-row justify-between items-center gap-4 text-[11px] text-[#71717A] font-mono">
           <div className="flex items-center gap-3">
-            <span>&copy; {new Date().getFullYear()} Agentic Commerce Engine</span>
+            <span>&copy; {new Date().getFullYear()} Agentic Commerce</span>
             <span className="hidden sm:inline">&bull;</span>
             <span className="flex items-center gap-1 text-[#A1A1AA]">
               <Lock className="w-3 h-3 text-[#059669]" />

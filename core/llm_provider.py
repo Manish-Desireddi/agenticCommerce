@@ -10,6 +10,10 @@ from __future__ import annotations
 from tenacity import retry, stop_after_attempt, wait_exponential, retry_if_exception_type, retry_if_exception, RetryError
 
 def is_retryable_llm_error(exc: BaseException) -> bool:
+    # tenacity catches BaseException; retrying a CancelledError swallowed asyncio.wait_for timeouts, so a
+    # caller's time budget (e.g. the negotiator's) was ignored until the retried call finished.
+    if not isinstance(exc, Exception):
+        return False
     if isinstance(exc, (ValueError, KeyError)):
         return False
     err_str = str(exc)

@@ -13,6 +13,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
@@ -30,7 +31,9 @@ from services.negotiation_guardrails import (
     confidential_figures_in,
 )
 
-CALL_TIMEOUT_S = 1.8
+# Free-tier router models answer in 3-9s; the budget bounds a hung call and fails closed. Override per
+# deployment (e.g. 2.0 with a fast paid model).
+CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_LLM_TIMEOUT_S", "10"))
 MAX_TOKENS = 500
 
 _SYSTEM_PROMPT = (

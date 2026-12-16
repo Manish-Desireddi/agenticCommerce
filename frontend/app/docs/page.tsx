@@ -69,6 +69,15 @@ function normalizeMermaidSvg(rawSvg: string): string {
   }).replace(/style="[^"]*max-width:[^"]*"/gi, "");
 }
 
+// Natural pixel width of the rendered diagram. Used as a cap so small diagrams
+// are not scaled past their intended size, and as the floor on phones so text
+// stays readable inside the horizontal scroller.
+function naturalSvgWidth(svg: string): number {
+  const vb = svg.match(/viewBox="[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+[\d.]+"/i);
+  const w = vb ? Math.round(parseFloat(vb[1])) : 0;
+  return w > 0 ? w : 640;
+}
+
 function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
   const [svgHtml, setSvgHtml] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
@@ -151,11 +160,10 @@ function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
           Diagram rendering fallback: {error}
         </div>
       ) : svgHtml ? (
-        <div className="w-full overflow-x-auto flex justify-start py-3">
+        <div className="w-full overflow-x-auto py-3">
           <div
-            className={`min-w-[560px] w-full max-w-[860px] mx-auto [&_svg]:!w-full [&_svg]:!h-auto [&_svg]:!max-w-full ${
-              chart.includes('flowchart TD') || chart.includes('graph TD') ? 'max-w-[680px]' : ''
-            }`}
+            className="mx-auto w-max sm:w-full sm:max-w-[var(--dw)] [&_svg]:!h-auto [&_svg]:!w-[var(--dw)] [&_svg]:!max-w-none sm:[&_svg]:!w-full"
+            style={{ '--dw': `${Math.min(naturalSvgWidth(svgHtml), 1100)}px` } as React.CSSProperties}
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
         </div>
@@ -510,7 +518,7 @@ flowchart LR
                       <Terminal className="w-3.5 h-3.5 text-[#0052FF]" /> Direct OpenRouter REST Pipeline
                     </h4>
                     <p className="text-xs text-[#71717A]">
-                      Replaces heavyweight wrapper runtimes with a singleton persistent <code className="text-[11px] font-mono text-[#FAFAFA]">httpx.AsyncClient</code>, executing direct JSON completions with exponential backoff and connection reuse to keep Render RSS &lt;220MB.
+                      Replaces heavyweight wrapper runtimes with a singleton persistent <code className="text-[11px] font-mono text-[#FAFAFA]">httpx.AsyncClient</code>, executing direct JSON completions with exponential backoff and connection reuse to keep memory use low.
                     </p>
                   </div>
                 </div>
@@ -813,7 +821,7 @@ flowchart LR
                 {/* Table 3: Container Memory & Resource Footprint */}
                 <div className="space-y-2">
                   <h3 className="font-bold text-xs font-mono uppercase tracking-wider text-[#71717A]">
-                    Table 3: Container Memory & Resource Footprint (Render 512MB RAM Budget)
+                    Table 3: Container Memory & Resource Footprint
                   </h3>
                   <div className="overflow-x-auto border border-[#27272A] rounded-lg">
                     <table className="w-full min-w-[540px] text-left text-xs font-mono">
@@ -828,7 +836,7 @@ flowchart LR
                       </thead>
                       <tbody className="divide-y divide-[#27272A] text-[#A1A1AA]">
                         <tr>
-                          <td className="py-2.5 px-3 text-[#FAFAFA] font-semibold">Production (Render Cloud Worker)</td>
+                          <td className="py-2.5 px-3 text-[#FAFAFA] font-semibold">Production Server</td>
                           <td className="py-2.5 px-3 text-emerald-400 font-bold">148.2 MB</td>
                           <td className="py-2.5 px-3 text-emerald-400 font-bold">206.5 MB</td>
                           <td className="py-2.5 px-3 text-[#FAFAFA] font-bold">305.5 MB (59.6% Free)</td>

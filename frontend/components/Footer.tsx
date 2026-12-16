@@ -113,7 +113,7 @@ export const Footer = () => {
               </li>
               <li>
                 <a
-                  href="https://github.com/manishsharma-ops/agenticCommerce"
+                  href="https://github.com/Manish-Desireddi/agenticCommerce"
                   target="_blank"
                   rel="noopener noreferrer"
                   className="hover:text-blade-primary-accent transition-colors flex items-center gap-1.5"

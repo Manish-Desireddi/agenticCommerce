@@ -105,7 +105,7 @@ async function verifyPaymentOnBackend(
 ) {
   // A response without the gateway's own payment id and signature is not a payment; never invent them.
   if (!response?.razorpay_payment_id || !response?.razorpay_signature) {
-    throw new Error('Payment gateway response was incomplete; the order was not paid.');
+    throw new Error('The payment response was incomplete, so the order was not paid.');
   }
   const paymentId = response.razorpay_payment_id;
   const orderId = response.razorpay_order_id || fallbackOrderId;
@@ -142,7 +142,7 @@ function buildRazorpayOptions(
     amount: amountPaise,
     currency: 'INR',
     name: 'Agentic Commerce',
-    description: order.title || 'Agentic Purchase Order',
+    description: order.title || 'Order',
     handler: createPaymentSuccessHandler(order.order_id, onSuccess),
     prefill: {
       name: undefined,
@@ -207,7 +207,7 @@ export const collectGatewayPayment = async (params: {
 }): Promise<GatewayPayment> => {
   const loaded = await loadCheckoutScript();
   if (!loaded) {
-    throw new Error('Payment gateway script could not be loaded. No payment was taken.');
+    throw new Error('The payment window could not be loaded. No payment was taken.');
   }
   return new Promise<GatewayPayment>((resolve, reject) => {
     const rzp = new (window as any).Razorpay({
@@ -231,7 +231,7 @@ export const collectGatewayPayment = async (params: {
       },
     });
     rzp.on('payment.failed', (resp: any) => {
-      reject(new Error(resp?.error?.description || 'Payment failed at the gateway.'));
+      reject(new Error(resp?.error?.description || 'Payment failed.'));
     });
     rzp.open();
   });
@@ -250,7 +250,7 @@ export const triggerOfficialCheckout = async (
     });
     const loaded = await loadCheckoutScript();
     if (!loaded) {
-      onFailure('Failed to load official Razorpay checkout.js script. Please check network connectivity.');
+      onFailure('Could not load the payment window. Check your connection and try again.');
       return;
     }
 
@@ -278,7 +278,7 @@ export const triggerOfficialCheckout = async (
         document.body.style.overflow = '';
         document.documentElement.style.overflow = '';
       }
-      const desc = resp.error?.description || resp.error?.reason || 'Payment authorization failed.';
+      const desc = resp.error?.description || resp.error?.reason || 'Payment was declined. Please try another method.';
       captureException(resp.error || new Error(desc), { order_id: order.order_id });
       onFailure(desc);
     });
@@ -301,7 +301,7 @@ export const triggerOfficialCheckout = async (
     }
     console.error('Razorpay initialization exception:', err);
     captureException(err, { order_id: order.order_id, context: 'razorpay_init' });
-    onFailure(`Could not initialize Razorpay modal: ${err.message || 'Unknown initialization error'}`);
+    onFailure(`Could not open the payment window: ${err.message || 'unknown error'}`);
   }
 };
 
@@ -392,7 +392,7 @@ export const OfficialCheckout: React.FC<OfficialCheckoutProps> = ({
 
       <div className="flex items-end justify-between mt-4">
         <div className="flex flex-col">
-          <span className="text-xs text-blade-text-muted mb-0.5 font-mono">Total Payable</span>
+          <span className="text-xs text-blade-text-muted mb-0.5 font-mono">Total</span>
           <span className="text-2xl font-bold text-blade-text-primary font-mono tabular-nums">
             ₹{formatINR(order.amount_inr || 0)}
           </span>
@@ -405,7 +405,7 @@ export const OfficialCheckout: React.FC<OfficialCheckoutProps> = ({
             icon={<ShieldCheck className="w-4 h-4 text-white" />}
             className="text-white font-semibold cursor-pointer bg-[#D97706] hover:bg-amber-600 border border-transparent tap-target-44 min-h-[44px] h-10 px-4 rounded-md text-xs sm:text-sm whitespace-nowrap"
           >
-            <span>Approve Step-Up &amp; Pay Now</span>
+            <span>Verify &amp; Pay Now</span>
             <ArrowRight className="w-4 h-4 ml-1" />
           </MagneticButton>
         ) : (

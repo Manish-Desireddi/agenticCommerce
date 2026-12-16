@@ -104,7 +104,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
         />
 
         <div className="grid grid-cols-1 lg:grid-cols-12 gap-8">
-          {/* Left Column: Product Overview, Detailed Specs & Statutory Compliance (7 Cols) */}
+          {/* Left Column: Product Overview, Details & Guarantees (7 Cols) */}
           <div className="lg:col-span-7 space-y-6">
             <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 space-y-6">
               <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -146,47 +146,47 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                 </p>
               </div>
 
-              {/* Product Specifications & Supply Chain Compliance Matrix */}
+              {/* Product details */}
               <div className="pt-4 border-t border-[#27272A] space-y-3">
                 <h3 className="text-xs font-bold uppercase font-mono text-blade-text-primary tracking-wider flex items-center gap-2">
                   <Layers className="w-4 h-4 text-blade-primary-accent" />
-                  Product Specifications & Statutory Compliance
+                  Product Details & Guarantees
                 </h3>
                 <div className="grid grid-cols-2 sm:grid-cols-3 gap-3 text-xs">
                   <div className="p-3 rounded-[6px] bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">HSN / SAC Code</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Returns</span>
                     <span className="font-mono font-bold text-blade-text-primary">
-                      {product.hsn_code || (isPerishable ? '0401' : '8471')}
+                      {isPerishable ? 'Within 24 hours' : 'Free replacement, 7 days'}
                     </span>
                   </div>
                   <div className="p-3 rounded-md bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">Tax Status</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Price & Tax</span>
                     <span className="font-mono font-bold text-[#FAFAFA]">
-                      GST Included ({isPerishable ? '5%' : '18%'})
+                      Includes GST ({isPerishable ? '5%' : '18%'})
                     </span>
                   </div>
                   <div className="p-3 rounded-md bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">Warranty Coverage</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Guarantee</span>
                     <span className="font-mono font-bold text-blade-text-primary">
                       {isPerishable ? '24-Hour Freshness' : '30-Day Replacement'}
                     </span>
                   </div>
                   <div className="p-3 rounded-md bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">Authenticity</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Genuine</span>
                     <span className="font-mono font-bold text-[#FAFAFA] flex items-center gap-1">
-                      <CheckCircle2 className="w-3.5 h-3.5 text-[#0052FF]" /> 100% Genuine
+                      <CheckCircle2 className="w-3.5 h-3.5 text-[#0052FF]" /> 100% original
                     </span>
                   </div>
                   <div className="p-3 rounded-md bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">Fulfillment</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Delivery</span>
                     <span className="font-mono font-bold text-blade-text-primary">
-                      {isPerishable ? 'Quick Commerce Hub' : 'Surface Express'}
+                      {isPerishable ? 'Fast local delivery' : 'Standard delivery'}
                     </span>
                   </div>
                   <div className="p-3 rounded-md bg-[#1E1E1E] border border-[#27272A]">
-                    <span className="text-[10px] font-mono text-blade-text-muted block">Settlement Model</span>
+                    <span className="text-[10px] font-mono text-blade-text-muted block">Payment</span>
                     <span className="font-mono font-bold text-[#FAFAFA]">
-                      Instant Razorpay S2S
+                      Pay online, instant confirmation
                     </span>
                   </div>
                 </div>
@@ -199,7 +199,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                   <span className="text-[#FAFAFA] font-medium">
                     {isPerishable
                       ? 'Guaranteed cold-chain delivery with zero spoilage warranty.'
-                      : 'Covered under statutory manufacturer warranty and Agentic Commerce buyer protection.'}
+                      : 'Covered by the manufacturer warranty and our buyer protection.'}
                   </span>
                 </div>
               </div>

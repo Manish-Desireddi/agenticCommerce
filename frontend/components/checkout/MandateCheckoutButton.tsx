@@ -20,7 +20,7 @@ export function MandateCheckoutButton({
   return (
     <>
       <button
-        aria-label="Subscribe and Save Mandate"
+        aria-label="Subscribe and save 10%"
         onClick={() => setIsModalOpen(true)}
         className="flex-1 h-10 flex items-center justify-center gap-2 px-4 rounded-[5px] font-semibold text-xs transition-all active:scale-95 disabled:opacity-50 font-sans bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#3F3F46] cursor-pointer"
         title="Set up a recurring order"

@@ -113,7 +113,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
       .then((otp: any) => {
         if (otp && otp.code) {
           setStepUpPin(otp.code);
-          toast.success('WebOTP: Automatically retrieved SMS verification code');
+          toast.success('Verification code filled in from your SMS');
         }
       })
       .catch((err: any) => {
@@ -167,7 +167,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
       };
       let settlementOrderId: string | undefined;
       try {
-        // Step 1: Inventory Lock
+        // Step 1: Reserving your item
         setStepStatuses((prev) => ({ ...prev, 1: 'active' }));
         await new Promise((res) => setTimeout(res, 350));
         setStepStatuses((prev) => ({ ...prev, 1: 'completed', 2: 'active' }));
@@ -237,7 +237,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         setStepStatuses((prev) => ({ ...prev, 2: 'completed', 3: 'active' }));
         setCurrentStep(3);
 
-        // Step 3: Gateway Authorization
+        // Step 3: Confirming payment
         let finalPaymentId: string | undefined = paymentId;
         let gatewaySignature: string | undefined;
         let gatewayOrderId: string | undefined;
@@ -315,12 +315,12 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         let failedStepNum = currentStep;
         let failedStepName =
           currentStep === 1
-            ? 'Step 1: Inventory Lock'
+            ? 'Step 1: Reserving your item'
             : currentStep === 2
-            ? 'Step 2: Policy Gating & Fraud Evaluation'
+            ? 'Step 2: Checking limits and safety'
             : currentStep === 3
-            ? 'Step 3: Gateway Authorization'
-            : 'Step 4: Immutable Order & Tax Ledger Settlement';
+            ? 'Step 3: Confirming payment'
+            : 'Step 4: Recording your order';
 
         const errMsg = String(err?.message || '');
         if (
@@ -329,31 +329,31 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
           errMsg.toLowerCase().includes('limit') ||
           errMsg.toLowerCase().includes('spend cap')
         ) {
-          failedStepName = 'Step 2: Policy Gating & Fraud Evaluation';
+          failedStepName = 'Step 2: Checking limits and safety';
           failedStepNum = 2;
         } else if (
           errMsg.toLowerCase().includes('razorpay') ||
           errMsg.toLowerCase().includes('payment') ||
           errMsg.toLowerCase().includes('gateway')
         ) {
-          failedStepName = 'Step 3: Gateway Authorization';
+          failedStepName = 'Step 3: Confirming payment';
           failedStepNum = 3;
         } else if (
           errMsg.toLowerCase().includes('ledger') ||
           errMsg.toLowerCase().includes('database') ||
           errMsg.toLowerCase().includes('verify')
         ) {
-          failedStepName = 'Step 4: Immutable Order & Tax Ledger Settlement';
+          failedStepName = 'Step 4: Recording your order';
           failedStepNum = 4;
         }
 
-        setErrorMsg(err.message || 'Settlement pipeline encountered an error.');
+        setErrorMsg(err.message || 'Something went wrong while processing your payment.');
         setIsHalted(true);
 
         // Only the server knows whether a rollback ran; the verify endpoint reports it in its error detail.
         if (errMsg.toLowerCase().includes('saga settlement failed') && settlementOrderId) {
           const sagaId = `saga_${settlementOrderId}`;
-          const compensatingActions = ['Server rolled back the settlement steps it had completed (see audit trail)'];
+          const compensatingActions = ['Anything already completed was reversed. You have not been charged.'];
           setSagaReceipt({
             sagaId,
             timestamp: new Date().toISOString(),
@@ -381,7 +381,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         });
 
         if (onFailure) {
-          onFailure(err.message || 'Settlement failed.');
+          onFailure(err.message || 'Payment did not go through.');
         }
       }
     },
@@ -423,7 +423,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
       setStepUpRequired(false);
       executeAutonomousSettlement(true, data.step_up_token);
     } catch (e: any) {
-      toast.error(e?.message || 'Step-up verification failed');
+      toast.error(e?.message || 'Could not verify the code');
     }
   };
 
@@ -437,26 +437,26 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
   const steps = [
     {
       num: 1,
-      title: 'Inventory Lock Acquired',
-      desc: 'verifying real-time warehouse stock allocation',
+      title: 'Item reserved',
+      desc: 'Making sure it is in stock and setting it aside for you.',
       icon: Lock,
     },
     {
       num: 2,
-      title: 'Policy Gating & Fraud Evaluation',
-      desc: 'Validating against standing mandate threshold & autonomous velocity rules.',
+      title: 'Limits and safety check',
+      desc: 'Checking the order against your spending limits and for unusual activity.',
       icon: ShieldCheck,
     },
     {
       num: 3,
-      title: 'Payment Gateway Authorization',
-      desc: 'Verifying cryptographic payment mandate signature',
+      title: 'Payment confirmed',
+      desc: 'Confirming the payment with your bank or card.',
       icon: CreditCard,
     },
     {
       num: 4,
-      title: 'Immutable Order & Tax Ledger Settlement',
-      desc: 'Committing immutable transaction to verified orders & audit trail.',
+      title: 'Order recorded',
+      desc: 'Saving your order and tax invoice.',
       icon: Database,
     },
   ];
@@ -471,8 +471,8 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
               <ShieldCheck className="w-5 h-5" />
             </div>
             <div>
-              <h2 className="text-base font-bold tracking-tight text-[#FAFAFA]">Autonomous Settlement</h2>
-              <p className="text-[11px] text-[#71717A] font-mono">4-Step Immutable Financial Ledger Settlement</p>
+              <h2 className="text-base font-bold tracking-tight text-[#FAFAFA]">Complete Your Payment</h2>
+              <p className="text-[11px] text-[#71717A] font-mono">Four quick steps</p>
             </div>
           </div>
           <button
@@ -487,11 +487,11 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
         {/* Order Details Banner */}
         <div className="bg-[#1E1E1E] px-5 py-3.5 border-b border-[#27272A] flex items-center justify-between shrink-0">
           <div>
-            <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider block">Target Product</span>
+            <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider block">Item</span>
             <span className="text-xs font-bold text-[#FAFAFA] line-clamp-1">{currentOrder.title}</span>
           </div>
           <div className="text-right">
-            <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider block">Total Payable</span>
+            <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider block">Total</span>
             <div className="text-xl sm:text-2xl font-mono tabular-nums whitespace-nowrap text-[#FAFAFA]">
               ₹{Number(currentOrder.amount_inr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
             </div>
@@ -593,10 +593,10 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
               <Fingerprint className="w-5 h-5 text-[#D97706] shrink-0 mt-0.5" />
               <div className="flex-1">
                 <h4 className="text-xs font-bold text-[#FAFAFA]">
-                  High-Ticket Step-Up HITL Authorization Required
+                  Please verify this order
                 </h4>
                 <p className="text-[11px] text-[#A1A1AA] mt-0.5 leading-relaxed">
-                  Transaction of <span className="font-mono font-bold text-[#FAFAFA]">₹{Number(currentOrder.amount_inr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> exceeds policy threshold (Single Limit: ₹{Number(singleLimitInr || 250000).toLocaleString('en-IN')}). Enter 6-digit Security PIN or OTP to authorize:
+                  Transaction of <span className="font-mono font-bold text-[#FAFAFA]">₹{Number(currentOrder.amount_inr).toLocaleString('en-IN', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</span> is above your per-payment limit (₹{Number(singleLimitInr || 250000).toLocaleString('en-IN')}). Enter the 6-digit code to approve it:
                 </p>
                 <div className="mt-2 flex items-center gap-2">
                   <input
@@ -620,14 +620,14 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
                         });
                         const d = await res.json();
                         if (d.dev_otp) setStepUpPin(d.dev_otp);
-                        toast.success('Step-up OTP dispatched to your verified device');
+                        toast.success('Verification code sent to your phone');
                       } catch {
-                        toast.error('Failed to request OTP');
+                        toast.error('Could not send the code');
                       }
                     }}
                     className="tap-target-44 min-h-[44px] px-3 py-1 text-xs font-medium bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] text-[#FAFAFA] rounded cursor-pointer transition-colors"
                   >
-                    Request OTP
+                    Send code
                   </button>
                 </div>
               </div>
@@ -648,20 +648,20 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             </div>
           </div>
         )}
-        {/* Distributed Saga Rollback Receipt Card */}
+        {/* Payment Reversed Card */}
         {sagaReceipt && (
           <div className="mx-5 mb-4 p-4 bg-[#1E1E1E] border border-[#DC2626] rounded-[6px] space-y-2.5">
             <div className="flex items-center justify-between border-b border-[#27272A] pb-2">
               <div className="flex items-center gap-2">
                 <RotateCcw className="w-4 h-4 text-[#DC2626]" />
                 <span className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider">
-                  Distributed Saga Rollback Receipt
+                  Payment Reversed
                 </span>
               </div>
               <span className="text-[10px] font-mono text-[#A1A1AA]">{sagaReceipt.sagaId}</span>
             </div>
             <p className="text-[11px] text-[#A1A1AA]">
-              Transaction halted at <span className="font-semibold text-[#FAFAFA]">{sagaReceipt.stepFailed}</span>. Autonomous compensating transactions executed:
+              Your payment stopped at <span className="font-semibold text-[#FAFAFA]">{sagaReceipt.stepFailed}</span>. What we undid:
             </p>
             <ul className="space-y-1 text-[11px] font-mono text-[#FAFAFA] list-disc list-inside">
               {sagaReceipt.compensatingActions.map((act, i) => (
@@ -712,7 +712,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             <div className="w-full space-y-3">
               <div className="flex items-center gap-2 text-xs text-rose-300 font-semibold font-mono bg-[#DC2626] border border-rose-800 px-3 py-2 rounded-[5px]">
                 <AlertCircle className="w-4 h-4 text-rose-400 shrink-0" />
-                <span className="text-[11px]">{sagaReceipt ? 'Settlement halted: the server rolled back the steps it had completed' : 'Settlement stopped before completion'}</span>
+                <span className="text-[11px]">{sagaReceipt ? 'Payment stopped. Completed steps were reversed' : 'Payment stopped before it finished'}</span>
               </div>
               <div className="grid grid-cols-2 gap-3 w-full">
                 <button
@@ -720,7 +720,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
                   className="w-full h-10 rounded-[5px] bg-rose-600 hover:bg-rose-700 text-white text-xs font-semibold flex items-center justify-center gap-2 transition-colors cursor-pointer"
                 >
                   <RefreshCw className="w-3.5 h-3.5" />
-                  <span>Retry Settlement</span>
+                  <span>Try again</span>
                 </button>
                 <button
                   onClick={handleClose}
@@ -747,7 +747,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             <div className="w-full flex items-center justify-between text-xs text-[#71717A]">
               <span className="flex items-center gap-1.5 font-mono text-[11px]">
                 <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0052FF]" />
-                Automated Ledger Transaction in progress...
+                Processing your payment...
               </span>
               <button
                 onClick={handleClose}

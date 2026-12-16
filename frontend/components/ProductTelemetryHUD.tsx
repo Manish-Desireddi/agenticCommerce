@@ -50,24 +50,24 @@ export function ProductTelemetryHUD({ productId, initialConfidence }: ProductTel
           <Cpu className="w-5 h-5 text-blade-primary-accent" />
           <div>
             <h3 className="text-sm font-bold text-blade-text-primary tracking-tight">
-              Agent Confidence Telemetry HUD
+              How Well This Matches
             </h3>
-            <p className="text-[10px] text-blade-text-muted font-mono">Search match metrics</p>
+            <p className="text-[10px] text-blade-text-muted font-mono">Why this product was suggested</p>
           </div>
         </div>
         <span className={`text-[10px] font-mono font-bold px-2 py-0.5 rounded border ${isOnline ? 'bg-[#059669] text-white font-bold border-transparent' : 'bg-[#DC2626] text-white font-bold border-transparent'}`}>
-          {isOnline ? 'ONLINE' : 'OFFLINE'}
+          {isOnline ? 'LIVE' : 'OFFLINE'}
         </span>
       </div>
 
       <div className="p-4 space-y-4">
         <div className="p-4 rounded-[6px] bg-blade-canvas-elevated border border-blade-canvas-border space-y-2">
           <div className="flex justify-between items-center text-xs font-mono">
-            <span className="text-blade-text-muted">Dense Semantic Similarity Score</span>
+            <span className="text-blade-text-muted">Match with your search</span>
             <span className="font-bold text-blade-primary-accent">
               {hasScore && semantic_similarity_score !== null
-                ? `${(semantic_similarity_score * 100).toFixed(1)}% Confidence`
-                : 'Awaiting query telemetry'}
+                ? `${(semantic_similarity_score * 100).toFixed(1)}% match`
+                : 'Waiting for a search'}
             </span>
           </div>
           <div className="w-full bg-blade-base border border-blade-border h-2 rounded-full overflow-hidden">
@@ -80,15 +80,15 @@ export function ProductTelemetryHUD({ productId, initialConfidence }: ProductTel
 
         <div className="grid grid-cols-2 gap-3 text-xs font-mono">
           <div className="p-3 rounded-[5px] bg-blade-canvas-elevated border border-blade-canvas-border space-y-1">
-            <span className="text-[10px] text-blade-text-muted block">Dense Vector Distance</span>
+            <span className="text-[10px] text-blade-text-muted block">Distance score</span>
             <span className="text-sm font-bold text-blade-text-primary">
               {dense_vector_distance !== null ? dense_vector_distance.toFixed(3) : '—'}
             </span>
           </div>
           <div className="p-3 rounded-[5px] bg-blade-canvas-elevated border border-blade-canvas-border space-y-1">
-            <span className="text-[10px] text-blade-text-muted block">Knowledge Graph Hops</span>
+            <span className="text-[10px] text-blade-text-muted block">Related-product links</span>
             <span className="text-sm font-bold text-blade-text-primary">
-              {knowledge_graph_hops !== null ? `${knowledge_graph_hops} Hops` : '—'}
+              {knowledge_graph_hops !== null ? `${knowledge_graph_hops} steps` : '—'}
             </span>
           </div>
         </div>
@@ -96,7 +96,7 @@ export function ProductTelemetryHUD({ productId, initialConfidence }: ProductTel
         <div className="p-3.5 rounded-[5px] bg-blade-canvas-elevated border border-blade-canvas-border flex items-center justify-between text-xs font-mono">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-4 h-4 text-emerald-400" />
-            <span className="text-blade-text-primary font-semibold">Policy Gating Status</span>
+            <span className="text-blade-text-primary font-semibold">Spending-limit check</span>
           </div>
           <span className="font-bold px-2 py-0.5 rounded bg-[#059669] text-white font-bold border-transparent text-[11px]">
             {policy_gating_status}
@@ -106,7 +106,7 @@ export function ProductTelemetryHUD({ productId, initialConfidence }: ProductTel
         {recommended_subagents.length > 0 && (
           <div className="space-y-2 pt-2 border-t border-blade-canvas-border">
             <span className="text-[11px] font-bold text-blade-text-primary uppercase font-mono tracking-wider block">
-              Active Swarm Subagents
+              Helper agents involved
             </span>
             <div className="flex flex-wrap gap-1.5">
               {recommended_subagents.map((agent: string, idx: number) => (

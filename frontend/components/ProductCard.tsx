@@ -26,16 +26,6 @@ interface ProductCardProps {
   variant?: 'default' | 'compact';
 }
 
-const getCategoryHsn = (category: string = ''): string => {
-  const cat = category.toLowerCase();
-  if (cat.includes('wearable')) return 'HSN 8517';
-  if (cat.includes('power')) return 'HSN 8504';
-  if (cat.includes('apparel')) return 'HSN 6203';
-  if (cat.includes('dairy')) return 'HSN 0401';
-  if (cat.includes('bakery')) return 'HSN 1905';
-  return 'HSN 8471';
-};
-
 function ProductConfidenceBadges({
   product,
   hasActiveSearchQuery,
@@ -63,12 +53,9 @@ function ProductConfidenceBadges({
         {showMatchBadge && (
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#0A0A0A] text-[#0052FF] border border-[#27272A] font-mono flex items-center gap-1">
             <Layers className="w-3.5 h-3.5" />
-            {(product.similarity_score! > 1 ? product.similarity_score! : product.similarity_score! * 100).toFixed(1)}% Match
+            {Math.round(product.similarity_score! > 1 ? product.similarity_score! : product.similarity_score! * 100)}% match
           </span>
         )}
-      </div>
-      <div className="text-[10px] font-mono text-[#71717A]">
-        <span className="inline-flex items-center px-1.5 py-0.5 rounded bg-[#0A0A0A] border border-[#27272A] text-[10px] font-mono text-[#A1A1AA] font-semibold">{getCategoryHsn(product.category)}</span>
       </div>
     </div>
   );
@@ -130,7 +117,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
     >
       {Boolean(hasActiveSearchQuery && isTopRanked) && (
         <div className="absolute top-0 right-0 bg-[#0052FF] text-white text-[9px] font-bold px-2 py-1 rounded-bl rounded-tr-lg flex items-center gap-1 z-10 font-mono">
-          <ShieldCheck className="w-3 h-3 text-white" /> TOP MATCH
+          <ShieldCheck className="w-3 h-3 text-white" /> BEST MATCH
         </div>
       )}
 
@@ -187,14 +174,14 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         <div className="flex items-baseline justify-between mb-3">
           <div>
             <span className="text-[9px] font-mono uppercase tracking-wider text-[#71717A] block">
-              Net Price
+              Price
             </span>
             <div className="flex items-baseline gap-1.5 flex-wrap">
               <span className="text-base sm:text-lg font-black text-[#FAFAFA] tracking-tight font-mono tabular-nums">
                 ₹{formatINR(product.price_inr)}
               </span>
               <span className="text-[10px] font-mono text-[#71717A]">
-                GST Included
+                incl. GST
               </span>
             </div>
           </div>
@@ -237,7 +224,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
           )}
           {isPerishable ? (
             <button
-              aria-label="Subscribe & Save (10% Recurring Mandate)"
+              aria-label="Subscribe and save 10% on weekly deliveries"
               onClick={async (e) => {
                 e.preventDefault();
                 e.stopPropagation();
@@ -255,12 +242,12 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                     })
                   });
                   if (res.ok) {
-                    toast.success(`Recurring Mandate Subscribed: ${product.title} (10% Off Every 7 Days)`);
+                    toast.success(`Subscribed: ${product.title} (10% off, delivered every 7 days)`);
                   } else {
-                    toast.success(`Mandate Registered: ${product.title} (10% recurring discount active)`);
+                    toast.success(`Subscribed: ${product.title} (10% off every delivery)`);
                   }
                 } catch {
-                  toast.success(`Standing Mandate Confirmed: 10% discount on ${product.title}`);
+                  toast.success(`Subscribed: 10% off ${product.title}`);
                 }
               }}
               disabled={isLoading}
@@ -271,7 +258,7 @@ export const ProductCard: React.FC<ProductCardProps> = ({
             </button>
           ) : isNegotiable ? (
             <button
-              aria-label="Negotiate Price"
+              aria-label="Negotiate the price"
               onClick={(e) => {
                 e.preventDefault();
                 e.stopPropagation();

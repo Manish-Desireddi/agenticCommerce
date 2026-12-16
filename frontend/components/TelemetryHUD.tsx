@@ -46,7 +46,7 @@ export const TelemetryHUD: React.FC = () => {
         onClick={() => setIsExpanded(!isExpanded)}
         className="mb-2 bg-[#141414] border border-[#27272A] text-[#FAFAFA] p-2 rounded-full hover:bg-[#1E1E1E] transition-colors"
         title="Toggle Hierarchical OpenTelemetry Traces (Ctrl+Shift+T)"
-        aria-label="Toggle Telemetry HUD"
+        aria-label="Show or hide live details"
       >
         {isExpanded ? <ChevronDown className="w-4 h-4" /> : <ChevronUp className="w-4 h-4" />}
       </button>
@@ -105,7 +105,7 @@ export const TelemetryHUD: React.FC = () => {
           {activeTab === 'traces' ? (
             <div className="space-y-2">
               <div className="flex justify-between items-center text-[11px] pb-1 border-b border-[#27272A]">
-                <span className="text-[#71717A]">Active Pipeline Trace</span>
+                <span className="text-[#71717A]">Live Steps</span>
                 <span className="text-[#FAFAFA] font-semibold tabular-nums">
                   P95: {Math.round(totalPipelineLatency)}ms
                 </span>
@@ -155,7 +155,7 @@ export const TelemetryHUD: React.FC = () => {
               <div className="flex justify-between items-center text-[11px]">
                 <div className="flex items-center gap-1.5">
                   <Gauge className="w-3.5 h-3.5 text-[#71717A]" />
-                  <span className="text-[#A1A1AA]">Active Model Engine</span>
+                  <span className="text-[#A1A1AA]">AI Model</span>
                 </div>
                 <span className="bg-[#1E1E1E] text-[#0052FF] border border-[#27272A] px-2 py-0.5 rounded text-[10px] truncate max-w-[150px]">
                   {snapshot.activeModel || 'llama-3.1-70b-instruct'}
@@ -166,7 +166,7 @@ export const TelemetryHUD: React.FC = () => {
               <div className="flex justify-between items-center text-[11px]">
                 <div className="flex items-center gap-1.5">
                   <Database className="w-3.5 h-3.5 text-[#71717A]" />
-                  <span className="text-[#A1A1AA]">pgvector 384-D Index</span>
+                  <span className="text-[#A1A1AA]">Search Index</span>
                 </div>
                 <span className="text-[#FAFAFA] text-[10px] tabular-nums">
                   {(snapshot.vectorIndexCount || 10032).toLocaleString('en-IN')} SKUs
@@ -177,7 +177,7 @@ export const TelemetryHUD: React.FC = () => {
               <div className="flex justify-between items-center text-[11px]">
                 <div className="flex items-center gap-1.5">
                   <Cpu className="w-3.5 h-3.5 text-[#71717A]" />
-                  <span className="text-[#A1A1AA]">LLM Tokens (Prompt/Comp)</span>
+                  <span className="text-[#A1A1AA]">AI Usage (in / out)</span>
                 </div>
                 <span className="text-[#FAFAFA] text-[10px] tabular-nums font-semibold">
                   {(snapshot.totalTokens || 1800).toLocaleString('en-IN')} ({snapshot.promptTokens || 1420} / {snapshot.completionTokens || 380})
@@ -188,18 +188,18 @@ export const TelemetryHUD: React.FC = () => {
               <div className="flex justify-between items-center text-[11px]">
                 <div className="flex items-center gap-1.5">
                   <Activity className="w-3.5 h-3.5 text-[#0052FF]" />
-                  <span className="text-[#A1A1AA]">Inference Cost (USD / INR)</span>
+                  <span className="text-[#A1A1AA]">AI Cost (USD / INR)</span>
                 </div>
                 <span className="text-[#FAFAFA] text-[10px] tabular-nums font-semibold">
                   ${(snapshot.costUsd ?? 0.000441).toFixed(6)} • ₹{(snapshot.costInr ?? 0.0373).toFixed(4)}
                 </span>
               </div>
 
-              {/* Prefix Cache Hit Ratio */}
+              {/* Answers Reused */}
               <div className="flex justify-between items-center text-[11px]">
                 <div className="flex items-center gap-1.5">
                   <Gauge className="w-3.5 h-3.5 text-[#71717A]" />
-                  <span className="text-[#A1A1AA]">Prefix Cache Hit Ratio</span>
+                  <span className="text-[#A1A1AA]">Answers Reused</span>
                 </div>
                 <span className="text-[#FAFAFA] text-[10px] tabular-nums font-semibold">
                   {((snapshot.cacheHitRatio ?? 0.884) * 100).toFixed(1)}%
@@ -211,7 +211,7 @@ export const TelemetryHUD: React.FC = () => {
                 <div className="flex justify-between items-center text-[11px]">
                   <div className="flex items-center gap-1.5">
                     <ShieldCheck className="w-3.5 h-3.5 text-[#71717A]" />
-                    <span className="text-[#A1A1AA]">Daily Gating Budget</span>
+                    <span className="text-[#A1A1AA]">Daily Spending Limit</span>
                   </div>
                   <span className="text-[#0052FF] font-semibold text-[10px] tabular-nums">
                     ₹{snapshot.gatingDailyUsedInr.toLocaleString('en-IN')} / ₹{snapshot.gatingDailyCapInr.toLocaleString('en-IN')}

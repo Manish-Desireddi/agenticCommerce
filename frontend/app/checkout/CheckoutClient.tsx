@@ -285,14 +285,14 @@ function CheckoutContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || 'Failed to generate step-up OTP');
+        throw new Error(data.detail || 'Could not send the verification code');
       }
       if (data.dev_otp) {
         setStepUpOtp(data.dev_otp);
       }
-      toast.success(data.message || '6-digit OTP dispatched to your registered device');
+      toast.success(data.message || 'Verification code sent to your phone');
     } catch (err: any) {
-      toast.error(err.message || 'Failed to request step-up OTP');
+      toast.error(err.message || 'Could not send the verification code');
     } finally {
       setIsRequestingOtp(false);
     }
@@ -300,7 +300,7 @@ function CheckoutContent() {
 
   const handleVerifyOtp = async () => {
     if (!stepUpOtp || stepUpOtp.length < 6) {
-      toast.error('Please enter a valid 6-digit OTP');
+      toast.error('Please enter the 6-digit code');
       return;
     }
     setIsVerifyingOtp(true);
@@ -312,13 +312,13 @@ function CheckoutContent() {
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.detail || 'Invalid or expired OTP');
+        throw new Error(data.detail || 'That code is wrong or has expired');
       }
       setStepUpToken(data.step_up_token);
-      toast.success('Step-up 2FA verified successfully. Authorization token granted.');
+      toast.success('Verified. You can now place this order.');
       await executeOrderCreation(data.step_up_token);
     } catch (err: any) {
-      toast.error(err.message || 'OTP verification failed');
+      toast.error(err.message || 'Could not verify the code');
     } finally {
       setIsVerifyingOtp(false);
     }
@@ -331,7 +331,7 @@ function CheckoutContent() {
     }
 
     if (!pincodeAnalysis.isValid) {
-      toast.error('Please enter a valid 6-digit Indian delivery pincode');
+      toast.error('Please enter a valid 6-digit pincode');
       return;
     }
 
@@ -385,17 +385,17 @@ function CheckoutContent() {
       if (!res.ok) {
         if (res.status === 403 || data.status === 'STEP_UP_REQUIRED') {
           setCheckoutState('gated');
-          setGatedReason(data.detail || data.reason || 'High-ticket transaction requires step-up authorization.');
-          toast.warning('Transaction requires step-up verification.');
+          setGatedReason(data.detail || data.reason || 'This is a high-value order, so we need to verify it is you.');
+          toast.warning('Please verify this order to continue.');
           return;
         }
-        throw new Error(data.detail || 'Order settlement initiation failed.');
+        throw new Error(data.detail || 'We could not start your payment. Please try again.');
       }
 
       if (data.status === 'STEP_UP_REQUIRED') {
         setCheckoutState('gated');
         setGatedReason(data.detail || 'This order is above your spend limit. Extra verification is required.');
-        toast.warning('Step-up authorization challenge required.');
+        toast.warning('Please verify this order to continue.');
         return;
       }
 
@@ -430,12 +430,12 @@ function CheckoutContent() {
       toast.success(
         isMultiTranche
           ? `Tranche ${currentTrancheIndex} of ${trancheSchedule!.tranche_count} authorization prepared.`
-          : 'Order verified and cryptographic policy clearance granted.'
+          : 'Order verified.'
       );
     } catch (err: any) {
       setCheckoutState('error');
-      setErrorMsg(err.message || 'Checkout failed');
-      toast.error(err.message || 'Checkout failed');
+      setErrorMsg(err.message || 'Checkout did not go through');
+      toast.error(err.message || 'Checkout did not go through');
     }
   };
 
@@ -460,7 +460,7 @@ function CheckoutContent() {
           </div>
           <h1 className="text-xl font-bold text-blade-text-primary">Your Cart is Empty</h1>
           <p className="text-xs text-blade-text-muted">
-            Your cart is empty. Browse the catalog to add products.
+            Your cart is empty. Browse the store to add products.
           </p>
           <Link
             href="/products"
@@ -494,13 +494,13 @@ function CheckoutContent() {
               <div>
                 <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-blade-text-primary">Review &amp; Checkout</h1>
                 <p className="text-xs text-blade-text-muted mt-0.5">
-                  Multi-item settlement verified by Agentic Commerce Policy Gating Engine
+                  Check your items, delivery details and total before paying.
                 </p>
               </div>
             </div>
 
             <div className="space-y-6">
-              {/* High-Ticket Tranche Settlement Notice */}
+              {/* Large order split notice */}
               {trancheSchedule && trancheSchedule.is_multi_tranche && (
                 <div className="p-4 bg-[#1E1E1E] border border-[#27272A] rounded-md space-y-3">
                   <div className="flex items-start justify-between gap-2">
@@ -510,13 +510,13 @@ function CheckoutContent() {
                       </div>
                       <div>
                         <h4 className="text-xs font-bold text-indigo-200 flex items-center gap-1.5">
-                          High-Ticket Multi-Tranche Settlement Active
+                          Large order: paid in parts
                           <span className="px-1.5 py-0.2 bg-[#1E1E1E] text-indigo-200 border border-[#27272A] rounded text-[10px] font-mono">
-                            {trancheSchedule.tranche_count} Payments
+                            {trancheSchedule.tranche_count} parts
                           </span>
                         </h4>
                         <p className="text-[11px] text-indigo-300">
-                          Order exceeds the Razorpay test-mode gateway ceiling (₹40,000). Split into balanced tranches.
+                          Test payments are limited to ₹40,000 at a time, so this order is split into equal parts.
                         </p>
                       </div>
                     </div>
@@ -526,7 +526,7 @@ function CheckoutContent() {
                       className="text-xs font-mono text-indigo-400 hover:text-indigo-200 flex items-center gap-1 cursor-pointer pt-1"
                     >
                       {isTrancheExpanded ? <ChevronUp className="w-3.5 h-3.5" /> : <ChevronDown className="w-3.5 h-3.5" />}
-                      <span>{isTrancheExpanded ? 'Hide' : 'Schedule'}</span>
+                      <span>{isTrancheExpanded ? 'Hide' : 'Details'}</span>
                     </button>
                   </div>
 
@@ -534,7 +534,7 @@ function CheckoutContent() {
                   <div className="space-y-1.5 pt-1">
                     <div className="flex items-center justify-between text-[11px] font-mono text-indigo-300">
                       <span>
-                        Current: <strong>Tranche {currentTrancheIndex} of {trancheSchedule.tranche_count}</strong>
+                        Now paying: <strong>Part {currentTrancheIndex} of {trancheSchedule.tranche_count}</strong>
                       </span>
                       <span className="font-bold">
                         ₹{formatINR(trancheSchedule.tranches[currentTrancheIndex - 1]?.amount_inr || 40000)} / ₹{formatINR(cartTotal)}
@@ -592,16 +592,16 @@ function CheckoutContent() {
                         <div className="flex-1 min-w-0">
                           <h3 className="font-bold text-sm text-blade-text-primary truncate">{item.title}</h3>
                           <div className="flex items-center gap-2 text-[11px] text-blade-text-muted font-mono mt-0.5">
-                            <span>SKU: {item.id}</span>
+                            <span className="truncate max-w-[10rem]">Item: {item.id}</span>
                             {item.category && (
                               <span className="px-1.5 py-0.2 bg-[#1E1E1E] text-blade-text-muted border border-[#27272A] rounded text-[10px]">
                                 {item.category}
                               </span>
                             )}
-                            <span className="text-blade-text-primary font-bold tabular-nums">₹{formatINR(itemUnit)} / unit</span>
+                            <span className="text-blade-text-primary font-bold tabular-nums">₹{formatINR(itemUnit)} each</span>
                             {isNegotiated && (
                               <span className="px-1.5 py-0.2 bg-[#059669] text-white font-bold border-transparent rounded text-[10px] font-semibold">
-                                Negotiated Deal
+                                Negotiated price
                               </span>
                             )}
                           </div>
@@ -656,17 +656,17 @@ function CheckoutContent() {
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2 text-xs font-bold text-blade-text-primary">
                     <MapPin className="w-4 h-4 text-blade-primary-accent" />
-                    <span>Indian Delivery Pincode &amp; Tax Jurisdiction</span>
+                    <span>Delivery Pincode</span>
                   </div>
                   <span className="text-[10px] font-mono uppercase tracking-wider text-blade-text-muted">
-                    GST Rules 2026
+                    GST applies
                   </span>
                 </div>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                   <div>
                     <label className="text-[11px] font-mono text-blade-text-muted block mb-1">
-                      Enter 6-Digit Indian Pincode
+                      Pincode (6 digits)
                     </label>
                     <div className="relative">
                       <input
@@ -693,7 +693,7 @@ function CheckoutContent() {
                       <span className="truncate">{pincodeAnalysis.stateName}</span>
                     </div>
                     <div className="flex items-center justify-between text-[11px] font-mono text-blade-text-muted mt-1">
-                      <span>ETA: {pincodeAnalysis.deliveryEta}</span>
+                      <span>Arrives: {pincodeAnalysis.deliveryEta}</span>
                       <span className="px-1.5 py-0.2 bg-[#1E1E1E] border border-[#27272A] text-blade-text-muted rounded text-[10px] font-bold">
                         {pincodeAnalysis.isIntraState ? 'CGST + SGST' : 'IGST'}
                       </span>
@@ -728,7 +728,7 @@ function CheckoutContent() {
               {/* Financial Breakdown */}
               <div className="bg-[#1E1E1E] border border-[#27272A] rounded-md p-4 space-y-2 font-mono tabular-nums text-xs">
                 <div className="flex justify-between items-center text-blade-text-muted">
-                  <span>Taxable Base Value (Excl. GST)</span>
+                  <span>Price before GST</span>
                   <span>₹{formatINR(taxBreakdown.taxableBase)}</span>
                 </div>
 
@@ -736,17 +736,17 @@ function CheckoutContent() {
                   taxBreakdown.isIntraState ? (
                     <React.Fragment key={slab.rate}>
                       <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                        <span>Intra-State CGST ({(slab.rate * 50).toFixed(1)}%)</span>
+                        <span>CGST ({(slab.rate * 50).toFixed(1)}%)</span>
                         <span>₹{formatINR(Math.round((slab.gst / 2) * 100) / 100)}</span>
                       </div>
                       <div className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                        <span>Intra-State SGST ({(slab.rate * 50).toFixed(1)}%)</span>
+                        <span>SGST ({(slab.rate * 50).toFixed(1)}%)</span>
                         <span>₹{formatINR(Math.round((slab.gst - Math.round((slab.gst / 2) * 100) / 100) * 100) / 100)}</span>
                       </div>
                     </React.Fragment>
                   ) : (
                     <div key={slab.rate} className="flex justify-between items-center text-blade-text-muted text-[11px]">
-                      <span>Inter-State IGST ({(slab.rate * 100).toFixed(1)}%)</span>
+                      <span>IGST ({(slab.rate * 100).toFixed(1)}%)</span>
                       <span>₹{formatINR(slab.gst)}</span>
                     </div>
                   )
@@ -762,7 +762,7 @@ function CheckoutContent() {
                 )}
 
                 <div className="pt-2 border-t border-[#27272A] flex justify-between items-center text-blade-text-primary font-bold text-base font-sans">
-                  <span>Total Payable (GST Included)</span>
+                  <span>Total (incl. GST)</span>
                   <span className="font-mono text-blade-text-primary font-black text-lg">
                     ₹{formatINR(Math.max(0, cartTotal - (applyWalletCredit ? Math.min(walletBalance, cartTotal) : 0)))}
                   </span>
@@ -770,7 +770,7 @@ function CheckoutContent() {
 
                 {trancheSchedule && trancheSchedule.is_multi_tranche && (
                   <div className="pt-1 text-[11px] font-mono text-indigo-400 flex justify-between items-center">
-                    <span>Tranche {currentTrancheIndex} Authorized Now:</span>
+                    <span>Paying now (part {currentTrancheIndex}):</span>
                     <span className="font-bold">
                       ₹{formatINR(trancheSchedule.tranches[currentTrancheIndex - 1]?.amount_inr || 40000)}
                     </span>
@@ -791,7 +791,7 @@ function CheckoutContent() {
                 <div className="p-5 bg-[#1E1E1E] border border-[#D97706] rounded-md text-[#FAFAFA] text-xs space-y-4">
                   <div className="flex items-center gap-2 font-bold text-[#FAFAFA] text-sm">
                     <Lock className="w-4 h-4 text-[#D97706] shrink-0" />
-                    High-Ticket Security Gating &bull; Step-Up 2FA Challenge
+                    Extra verification needed
                   </div>
                   <p className="text-[#A1A1AA] leading-relaxed">
                     {gatedReason || 'This order is above your spend limit, so it needs your approval before it goes through.'}
@@ -801,7 +801,7 @@ function CheckoutContent() {
                     <div className="flex items-center justify-between">
                       <label className="font-bold text-blade-text-primary text-xs flex items-center gap-1.5">
                         <KeyRound className="w-3.5 h-3.5 text-amber-400" />
-                        Enter 6-Digit Verification OTP
+                        Enter the 6-digit code
                       </label>
                       <button
                         type="button"
@@ -809,7 +809,7 @@ function CheckoutContent() {
                         onClick={handleRequestOtp}
                         className="text-xs font-semibold text-blade-primary-accent hover:underline disabled:opacity-50 cursor-pointer"
                       >
-                        {isRequestingOtp ? 'Dispatching...' : 'Request OTP'}
+                        {isRequestingOtp ? 'Sending...' : 'Send code'}
                       </button>
                     </div>
                     <div className="flex items-center gap-2">
@@ -828,13 +828,13 @@ function CheckoutContent() {
                         className="flex-1 py-2 px-4 bg-amber-600 hover:bg-amber-700 disabled:opacity-50 text-white font-bold rounded text-xs transition-colors cursor-pointer flex items-center justify-center gap-1.5"
                       >
                         {isVerifyingOtp ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : null}
-                        Verify &amp; Authorize
+                        Verify
                       </button>
                     </div>
                     {stepUpToken && (
                       <div className="flex items-center gap-1.5 text-emerald-400 text-[11px] font-semibold pt-1">
                         <CheckCircle2 className="w-4 h-4 text-emerald-400" />
-                        Step-up 2FA verified. Authorization token active.
+                        Verified. You can place your order.
                       </div>
                     )}
                   </div>
@@ -848,7 +848,7 @@ function CheckoutContent() {
                     <ShieldCheck className="w-4 h-4 shrink-0 text-[#DC2626]" />
                     Service Temporarily Unavailable
                   </div>
-                  <p className="mb-3 text-[#A1A1AA]">Payment processing is temporarily undergoing maintenance.</p>
+                  <p className="mb-3 text-[#A1A1AA]">Payments are temporarily unavailable.</p>
                   <div className="bg-[#141414] p-3 rounded border border-[#27272A] text-blade-text-muted">
                     No funds have been deducted. Please try again shortly.
                   </div>
@@ -860,7 +860,7 @@ function CheckoutContent() {
                 <div className="border border-[#27272A] rounded-md p-6 bg-[#1E1E1E] flex flex-col items-center justify-center gap-3 text-center">
                   <Loader2 className="w-6 h-6 animate-spin text-blade-primary-accent" />
                   <span className="text-xs font-medium text-blade-text-muted">
-                    Evaluating cryptographic policy gating and stock allocation...
+                    Checking stock and your spending limit...
                   </span>
                 </div>
               )}
@@ -869,7 +869,7 @@ function CheckoutContent() {
               {checkoutState !== 'gated' && checkoutState !== 'circuit_break' && (
                 <div className="space-y-3 pt-2">
                   <button
-                    aria-label="Proceed to Checkout"
+                    aria-label="Pay now"
                     onClick={handleAgenticCheckout}
                     disabled={checkoutState === 'processing' || !pincodeAnalysis.isValid}
                     className="w-full py-3.5 blade-btn-primary disabled:opacity-70 text-white font-bold rounded-md flex items-center justify-center gap-2 transition-colors cursor-pointer text-xs font-sans disabled:cursor-not-allowed"
@@ -877,18 +877,18 @@ function CheckoutContent() {
                     {checkoutState === 'processing' ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin" />
-                        Evaluating Order Gating...
+                        Checking your order...
                       </>
                     ) : trancheSchedule && trancheSchedule.is_multi_tranche ? (
                       <>
                         <CreditCard className="w-4 h-4" />
-                        Authorize Tranche {currentTrancheIndex} of {trancheSchedule.tranche_count} (₹
+                        Pay part {currentTrancheIndex} of {trancheSchedule.tranche_count} (₹
                         {formatINR(trancheSchedule.tranches[currentTrancheIndex - 1]?.amount_inr || 40000)})
                       </>
                     ) : (
                       <>
                         <CreditCard className="w-4 h-4" />
-                        Proceed to Checkout (₹{formatINR(cartTotal)})
+                        Pay ₹{formatINR(cartTotal)}
                       </>
                     )}
                   </button>
@@ -909,20 +909,20 @@ function CheckoutContent() {
             if (trancheSchedule && trancheSchedule.is_multi_tranche) {
               if (currentTrancheIndex < trancheSchedule.tranche_count) {
                 toast.success(
-                  `Tranche ${currentTrancheIndex} settled! Ready for Tranche ${currentTrancheIndex + 1}.`
+                  `Part ${currentTrancheIndex} paid. Ready for part ${currentTrancheIndex + 1}.`
                 );
                 setCurrentTrancheIndex((prev) => prev + 1);
                 setIsSettlementModalOpen(false);
                 return;
               }
             }
-            toast.success(`Order placed successfully! Order Ref: ${orderId}`);
+            toast.success(`Order placed. Reference: ${orderId}`);
             clearCart();
             setCheckoutState('success');
             router.push('/orders');
           }}
           onFailure={(err) => {
-            toast.error(err || 'Settlement pipeline failed');
+            toast.error(err || 'Payment did not go through');
           }}
         />
       )}

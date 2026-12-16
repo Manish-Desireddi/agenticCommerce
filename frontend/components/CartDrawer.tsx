@@ -192,7 +192,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 </div>
 
                 <button
-                  aria-label="Close Cart"
+                  aria-label="Close cart"
                   onClick={onClose}
                   className="tap-target-44 p-2 rounded-[5px] hover:bg-[#262626] text-[#71717A] hover:text-[#FAFAFA] transition-colors cursor-pointer"
                 >
@@ -262,7 +262,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                         </div>
 
                         <button
-                          aria-label="Remove Item"
+                          aria-label="Remove item"
                           onClick={() => onRemoveItem(item.id)}
                           className="tap-target-44 min-w-[36px] min-h-[36px] rounded-[4px] hover:bg-[#DC2626] text-[#71717A] hover:text-rose-400 transition-colors"
                           title="Remove Item"
@@ -274,12 +274,12 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                   ))
                 )}
 
-                {/* Autonomous Bundle Banner */}
+                {/* Bundle discount banner */}
                 {qualifiesForBundle && (
                   <div className="p-3 rounded-[6px] bg-[#1E1E1E] border border-[#0052FF] text-xs text-[#FAFAFA] flex items-center gap-2 font-mono">
                     <Tag className="w-4 h-4 text-[#0052FF] shrink-0" />
                     <div className="flex-1 text-[11px]">
-                      <strong>10% Multi-Item Bundle Applied:</strong> Saved ₹{formatINR(bundleDiscount)}!
+                      <strong>10% multi-item discount applied:</strong> you save ₹{formatINR(bundleDiscount)}!
                     </div>
                   </div>
                 )}
@@ -290,20 +290,20 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                 <div className="p-4 sm:p-5 border-t border-[#27272A] bg-[#1E1E1E] space-y-3 text-xs font-mono shrink-0">
                   <div className="space-y-1.5 text-[#A1A1AA]">
                     <div className="flex justify-between">
-                      <span>Gross Subtotal:</span>
+                      <span>Subtotal:</span>
                       <span className="text-[#FAFAFA] font-semibold tabular-nums">
                         ₹{formatINR(rawSubtotal)}
                       </span>
                     </div>
                     {bundleDiscount > 0 && (
                       <div className="flex justify-between text-emerald-400 font-semibold">
-                        <span>Bundle Discount (10%):</span>
+                        <span>Multi-item discount (10%):</span>
                         <span className="tabular-nums">-₹{formatINR(bundleDiscount)}</span>
                       </div>
                     )}
                     {isTaxLoading ? (
                       <div className="flex justify-between text-[11px] text-[#71717A] animate-pulse">
-                        <span>Calculating live taxes...</span>
+                        <span>Working out GST...</span>
                       </div>
                     ) : taxData ? (
                       <>
@@ -312,7 +312,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                           <span className="tabular-nums">₹{formatINR(taxData.total_tax_inr)}</span>
                         </div>
                         <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                          <span>Gateway MDR (2%):</span>
+                          <span>Payment fee (2%):</span>
                           <span className="tabular-nums">₹{formatINR(taxData.agentic_commerce_fee_inr)}</span>
                         </div>
                       </>
@@ -341,7 +341,7 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
                     )}
                     <div className="flex justify-between text-sm font-bold text-[#FAFAFA] pt-2 border-t border-[#27272A]">
-                      <span>Total Payable:</span>
+                      <span>Total:</span>
                       <span className="text-[#0052FF] font-black text-base tabular-nums">
                         ₹{formatINR(finalPayable)}
                       </span>
@@ -356,11 +356,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                     {isLoading ? (
                       <>
                         <Loader2 className="w-4 h-4 animate-spin text-white" />
-                        <span>Processing Gate...</span>
+                        <span>Please wait...</span>
                       </>
                     ) : (
                       <>
-                        <span>Proceed to Agentic Commerce Checkout</span>
+                        <span>Go to Checkout</span>
                         <ArrowRight className="w-3.5 h-3.5" />
                       </>
                     )}

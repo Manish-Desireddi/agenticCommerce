@@ -77,7 +77,7 @@ export function AgentCheckoutButton({
       {/* Secondary Row: Single Full-Width Action */}
       {isPerishable ? (
         <button
-          aria-label="Subscribe & Save (-10% Recurring Mandate)"
+          aria-label="Subscribe and save 10%"
           onClick={() => setIsMandateModalOpen(true)}
           className="tap-target-44 min-h-[44px] h-10 w-full px-4 bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] text-xs sm:text-sm font-bold rounded-md text-center transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
         >
@@ -86,12 +86,12 @@ export function AgentCheckoutButton({
         </button>
       ) : (
         <button
-          aria-label="Negotiate Price (Bulk / Custom Offer)"
+          aria-label="Negotiate the price"
           onClick={() => setIsNegotiatorOpen(true)}
           className="tap-target-44 min-h-[44px] h-10 w-full px-4 bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] text-xs sm:text-sm font-bold rounded-md text-center transition-colors flex items-center justify-center gap-2 cursor-pointer whitespace-nowrap"
         >
           <Sliders className="w-4 h-4 text-[#0052FF] shrink-0" />
-          <span>Negotiate Price (Bulk / Custom Offer)</span>
+          <span>Negotiate Price</span>
         </button>
       )}
 

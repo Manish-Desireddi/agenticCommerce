@@ -148,13 +148,13 @@ export function MandateModal({
         maxAmountInr: data.max_amount_inr || grossCyclePayable,
         quantity: quantity
       });
-      toast.success(`Standing instruction mandate #${mandateId} activated successfully!`);
+      toast.success(`Subscription started (#${mandateId}).`);
       if (onSuccess) {
         onSuccess(mandateId);
       }
     } catch (err: any) {
       setError(err.message || 'Failed to authorize standing instruction mandate.');
-      toast.error(err.message || 'Failed to create standing instruction mandate');
+      toast.error(err.message || 'Could not start the subscription');
     } finally {
       setLoading(false);
     }
@@ -167,7 +167,7 @@ export function MandateModal({
         <div className="px-6 py-4 bg-[#1E1E1E] text-[#FAFAFA] border-b border-[#27272A] flex items-center justify-between shrink-0">
           <div className="flex items-center gap-2">
             <ShieldCheck className="w-5 h-5 text-emerald-400" />
-            <h3 className="font-bold text-sm sm:text-base text-[#FAFAFA]">Standing Instruction Mandate Setup</h3>
+            <h3 className="font-bold text-sm sm:text-base text-[#FAFAFA]">Set Up Your Subscription</h3>
           </div>
           <button
             onClick={handleClose}
@@ -185,7 +185,7 @@ export function MandateModal({
               <div className="inline-flex items-center justify-center w-12 h-12 bg-[#059669] border border-emerald-800 text-emerald-400 rounded-full mb-1">
                 <CheckCircle2 className="w-7 h-7" />
               </div>
-              <h4 className="text-lg font-bold text-[#FAFAFA]">Mandate Activated</h4>
+              <h4 className="text-lg font-bold text-[#FAFAFA]">Subscription Started</h4>
               <p className="text-xs text-[#71717A]">
                 Recurring order saved.
               </p>
@@ -193,25 +193,25 @@ export function MandateModal({
 
             <div className="bg-[#1E1E1E] border border-[#27272A] rounded-lg p-4 space-y-3 font-mono text-xs">
               <div className="flex justify-between items-center pb-2 border-b border-[#27272A]">
-                <span className="text-[#71717A] uppercase tracking-wider text-[11px]">Mandate ID</span>
+                <span className="text-[#71717A] uppercase tracking-wider text-[11px]">Subscription ID</span>
                 <span className="font-bold bg-[#059669] text-white px-2 py-0.5 rounded-sm border border-transparent font-mono">
                   {confirmedMandate.mandateId}
                 </span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-[#71717A]">Volume</span>
+                <span className="text-[#71717A]">Quantity</span>
                 <span className="font-bold text-[#FAFAFA]">{confirmedMandate.quantity} {confirmedMandate.quantity === 1 ? 'unit' : 'units'}</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-[#71717A]">Recurring Price</span>
+                <span className="text-[#71717A]">Price each delivery</span>
                 <span className="font-bold text-[#FAFAFA]">₹{formatINR(confirmedMandate.maxAmountInr)} / cycle</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-[#71717A]">Cadence</span>
+                <span className="text-[#71717A]">Repeats</span>
                 <span className="font-bold text-[#FAFAFA]">Every {frequencyDays} Days</span>
               </div>
               <div className="flex justify-between items-center">
-                <span className="text-[#71717A]">Next Scheduled Charge</span>
+                <span className="text-[#71717A]">Next charge</span>
                 <span className="font-semibold text-[#A1A1AA]">{new Date(confirmedMandate.nextExecution).toLocaleDateString('en-IN')}</span>
               </div>
             </div>
@@ -236,7 +236,7 @@ export function MandateModal({
           /* Configuration Setup View */
           <div className="p-6 space-y-5 bg-[#141414] flex-1 overflow-y-auto overscroll-contain">
             <div>
-              <span className="text-[11px] font-mono uppercase tracking-wider text-[#71717A]">Target Product</span>
+              <span className="text-[11px] font-mono uppercase tracking-wider text-[#71717A]">Product</span>
               <h4 className="text-sm sm:text-base font-bold text-[#FAFAFA] line-clamp-1">{productTitle}</h4>
               <div className="flex items-center gap-2 text-[11px] font-mono text-[#71717A] mt-0.5">
                 <span>SKU: {productId}</span>
@@ -254,7 +254,7 @@ export function MandateModal({
                 <label className="block text-xs font-bold text-[#FAFAFA] uppercase tracking-wider">
                   Recurring Volume
                 </label>
-                <span className="text-[11px] text-[#71717A]">Select 1 to 10 units per cycle</span>
+                <span className="text-[11px] text-[#71717A]">Choose 1 to 10 per delivery</span>
               </div>
               <div className="flex items-center gap-2">
                 <button
@@ -315,11 +315,11 @@ export function MandateModal({
                 <span>₹{formatINR(catalogTotal)}</span>
               </div>
               <div className="flex justify-between items-center text-emerald-400 font-semibold">
-                <span>Mandate Discount (10% Off)</span>
+                <span>Subscription discount (10% off)</span>
                 <span>-₹{formatINR(totalDiscount)}</span>
               </div>
               <div className="flex justify-between items-center text-[#A1A1AA]">
-                <span>Taxable Base Value (Excl. GST)</span>
+                <span>Price before GST</span>
                 <span>₹{formatINR(baseSubtotal)}</span>
               </div>
               <div className="flex justify-between items-center text-[#71717A] text-[11px]">
@@ -327,17 +327,17 @@ export function MandateModal({
                 <span>₹{formatINR(estimatedGst)}</span>
               </div>
               <div className="pt-2 border-t border-[#27272A] flex justify-between items-center text-[#FAFAFA] font-bold text-sm">
-                <span>Total Payable Per Cycle (GST Included)</span>
+                <span>Total per delivery (incl. GST)</span>
                 <span className="text-blade-primary-accent">₹{formatINR(grossCyclePayable)} / cycle</span>
               </div>
             </div>
 
-            {/* Mandate Authorization Notice on Failure */}
+            {/* Before you subscribe on Failure */}
             {error && (
               <div className="p-3.5 bg-[#1E1E1E] border border-[#DC2626] text-[#FAFAFA] rounded-[6px] text-xs space-y-1">
                 <div className="flex items-center gap-2 font-bold text-[#DC2626]">
                   <AlertTriangle className="w-4 h-4 shrink-0" />
-                  <span>Mandate Authorization Notice</span>
+                  <span>Could not subscribe</span>
                 </div>
                 <p className="text-[11px] leading-relaxed text-[#A1A1AA]">{error}</p>
               </div>
@@ -362,7 +362,7 @@ export function MandateModal({
                 {loading ? (
                   <>
                     <Loader2 className="w-4 h-4 animate-spin" />
-                    <span>Registering Standing Instruction...</span>
+                    <span>Starting your subscription...</span>
                   </>
                 ) : (
                   <span>Authorize Mandate ({quantity}x @ 10% Off)</span>

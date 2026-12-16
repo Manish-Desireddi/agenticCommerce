@@ -161,7 +161,7 @@ export default function CommandPalette() {
       {
         id: 'nav-docs',
         category: 'Navigation',
-        title: 'How It Works',
+        title: 'Behind-the-Scenes Guide',
         subtitle: 'A plain-language guide with diagrams',
         icon: BookOpen,
         keywords: ['docs', 'architecture', 'mermaid', 'diagrams', 'spec'],

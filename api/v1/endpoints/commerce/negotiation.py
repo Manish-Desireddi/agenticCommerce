@@ -227,17 +227,24 @@ async def negotiate_price(
 
         # Profile, alternatives and the margin floor read independent stores; run them together.
         margin_agent = DYNAMIC_AGENT_REGISTRY.get("margin_optimizer") or MarginOptimizerAgent()
+        async def _timed(label: str, coro):
+            t = time.perf_counter()
+            try:
+                return await coro
+            finally:
+                timer.stages.append((label, (time.perf_counter() - t) * 1000.0))
+
         shopper_profile, alt_skus, margin_res = await asyncio.gather(
-            memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id),
-            _fetch_alternative_skus(product, req.product_id, alt_target or orig_price),
-            margin_agent.handle_reserve_floor({
+            _timed("p_profile", memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id)),
+            _timed("p_alts", _fetch_alternative_skus(product, req.product_id, alt_target or orig_price)),
+            _timed("p_margin", margin_agent.handle_reserve_floor({
                 "product_id": req.product_id,
                 "price": orig_price,
                 "user_id": user_id,
                 "category": product.get("category", "Tech Accessories"),
                 "in_stock": product.get("in_stock", True),
                 "stock_quantity": product.get("stock_quantity", 15)
-            }),
+            })),
         )
         timer.mark("profile_alts_margin")
 
@@ -279,6 +286,8 @@ async def negotiate_price(
         timer.mark("critic")
         result = await negotiator_agent.handle_propose_price(params)
         timer.mark("negotiator")
+        for _name, _ms in (result.pop("_timings_ms", None) or {}).items():
+            timer.stages.append((f"nego_{_name}", float(_ms)))
         if result.get("error") == "session_not_owned":
             raise HTTPException(status_code=status.HTTP_403_FORBIDDEN, detail="This negotiation session belongs to another account.")
 

@@ -498,6 +498,7 @@ class NegotiatorAgent(BaseAgent):
 
         user_id = params.get("user_id") or "default_user"
         sess_id = params.get("session_id")
+        t_start = time.perf_counter()
         if sess_id:
             state = await aget_negotiation_state(sess_id)
             if state:
@@ -542,7 +543,9 @@ class NegotiatorAgent(BaseAgent):
         )
         tier = str(params.get("loyalty_tier") or margin_eval.get("loyalty_tier") or "BRONZE")
 
+        state_ms = (time.perf_counter() - t_start) * 1000.0
         negotiator = params.get("deal_negotiator") or get_deal_negotiator()
+        t_craft = time.perf_counter()
         deal = await negotiator.craft(
             ctx,
             product_title=product_name,
@@ -591,6 +594,7 @@ class NegotiatorAgent(BaseAgent):
             "deal_failure": deal.failure,
             "deal_overrides": deal.overrides,
             "hold_reason": floor.hold_reason,
+            "_timings_ms": {"state": round(state_ms), "craft": round((time.perf_counter() - t_craft) * 1000.0), "llm": round(deal.latency_ms)},
             "prompt_version_tag": nego_version_tag
         }
 

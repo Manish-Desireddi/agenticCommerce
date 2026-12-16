@@ -65,7 +65,7 @@ function normalizeMermaidSvg(rawSvg: string): string {
       .replace(/\bviewBox="[^"]*"/gi, "")
       .trim();
 
-    return `<svg ${cleanAttrs} ${viewBoxAttr} width="100%" height="auto">`;
+    return `<svg ${cleanAttrs} ${viewBoxAttr}  width="100%">`;
   }).replace(/style="[^"]*max-width:[^"]*"/gi, "");
 }
 
@@ -134,11 +134,11 @@ function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
   }, [id, chart]);
 
   return (
-    <div className="relative group bg-[#1E1E1E] border border-[#27272A] rounded-xl p-4 sm:p-6 max-w-full min-w-0">
+    <div className="relative group bg-[#1E1E1E] border border-[#27272A] rounded-xl p-3 sm:p-6 max-w-full min-w-0">
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex sm:hidden items-center">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141414] border border-[#27272A] text-[10px] text-[#71717A] font-mono">
-            Swipe horizontally or tap Expand to zoom
+            Swipe sideways, or tap Expand
           </span>
         </div>
         {onExpand && svgHtml && (
@@ -162,8 +162,11 @@ function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
       ) : svgHtml ? (
         <div className="w-full overflow-x-auto py-3">
           <div
-            className="mx-auto w-max sm:w-full sm:max-w-[var(--dw)] [&_svg]:!h-auto [&_svg]:!w-[var(--dw)] [&_svg]:!max-w-none sm:[&_svg]:!w-full"
-            style={{ '--dw': `${Math.min(naturalSvgWidth(svgHtml), 1100)}px` } as React.CSSProperties}
+            className="mx-auto w-max sm:w-full sm:max-w-[var(--dw)] [&_svg]:!h-auto [&_svg]:!w-[var(--dwm)] [&_svg]:!max-w-none sm:[&_svg]:!w-full"
+            style={{
+              '--dw': `${Math.min(naturalSvgWidth(svgHtml), 1100)}px`,
+              '--dwm': `${Math.min(naturalSvgWidth(svgHtml), 640)}px`,
+            } as React.CSSProperties}
             dangerouslySetInnerHTML={{ __html: svgHtml }}
           />
         </div>

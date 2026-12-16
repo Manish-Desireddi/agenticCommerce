@@ -338,7 +338,7 @@ flowchart TD
 flowchart TD
     subgraph AG["The agent remembers"]
       direction TB
-      M1["This session: cart and haggling"] ~~~ M2["Your history: orders and claims"] ~~~ M3["Your preferences: brands and specs"]
+      M1["This session: cart, haggling"] ~~~ M2["Your history: orders, claims"] ~~~ M3["Your preferences: brands, specs"]
     end
   `;
 

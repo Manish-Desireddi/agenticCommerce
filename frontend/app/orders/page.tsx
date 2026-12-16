@@ -69,7 +69,7 @@ export default function OrdersPage() {
     try {
       const res = await authFetch('/orders');
       if (!res.ok) {
-        throw new Error(`Failed to retrieve orders (HTTP ${res.status})`);
+        throw new Error(res.status === 401 ? 'Your session expired. Refresh the page to continue.' : `We could not load your orders (error ${res.status}). Please try again.`);
       }
       const data = await res.json();
       const list = Array.isArray(data) ? data : data.orders || [];

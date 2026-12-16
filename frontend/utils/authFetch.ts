@@ -87,7 +87,41 @@ async function fetchWithRateLimitRetry(url: string, init: RequestInit, timeoutMs
   return timedFetch(url, init, timeoutMs);
 }
 
+/** True when the stored session belongs to a guest (never silently replaces a real signed-in account). */
+function isGuestSession(): boolean {
+  try {
+    const raw = localStorage.getItem('agentic_user_profile');
+    if (!raw) return true;
+    const profile = JSON.parse(raw);
+    return typeof profile?.id === 'string' && profile.id.startsWith('usr_guest_');
+  } catch {
+    return false;
+  }
+}
+
+/** Guest tokens expire; mint a fresh one and report whether the caller can retry the request once. */
+async function refreshExpiredGuestToken(headers: Headers): Promise<boolean> {
+  if (typeof window === 'undefined' || sessionStorage.getItem('explicit_logout') === '1' || !isGuestSession()) return false;
+  ['agentic_auth_token', 'sb-access-token', 'supabase_access_token', 'access_token'].forEach((k) => localStorage.removeItem(k));
+  const session = await bootstrapGuestSession(true);
+  if (!session?.token) return false;
+  headers.set('Authorization', `Bearer ${session.token}`);
+  return true;
+}
+
 export async function authFetch(
+  endpoint: string,
+  rawOptions: AuthFetchOptions = {}
+): Promise<Response> {
+  const res = await authFetchOnce(endpoint, rawOptions);
+  if (res.status !== 401 || endpoint.includes('/auth/')) return res;
+  const retryHeaders = new Headers(rawOptions.headers || {});
+  // A 401 means the request was rejected before it was processed, so one retry is safe for mutations too.
+  if (retryHeaders.has('Authorization') || !(await refreshExpiredGuestToken(retryHeaders))) return res;
+  return authFetchOnce(endpoint, { ...rawOptions, headers: retryHeaders });
+}
+
+async function authFetchOnce(
   endpoint: string,
   rawOptions: AuthFetchOptions = {}
 ): Promise<Response> {

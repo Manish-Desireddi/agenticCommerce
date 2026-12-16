@@ -87,7 +87,7 @@ function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
           startOnLoad: false,
           theme: 'dark',
           securityLevel: 'loose',
-          flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'basis' },
+          flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'basis', wrappingWidth: 170, padding: 12 },
           sequence: { useMaxWidth: false },
           themeVariables: {
             darkMode: true,
@@ -130,7 +130,7 @@ function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
   }, [id, chart]);
 
   return (
-    <div className="relative group bg-[#1E1E1E] border border-[#27272A] rounded-xl p-3 sm:p-6 max-w-full min-w-0">
+    <div className="relative group bg-[#1E1E1E] border border-[#27272A] rounded-xl p-2 sm:p-6 max-w-full min-w-0">
       <div className="flex items-center justify-between gap-2 mb-3">
         <div className="flex sm:hidden items-center">
           <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141414] border border-[#27272A] text-[10px] text-[#71717A] font-mono">
@@ -317,13 +317,9 @@ flowchart TD
   const matchCheckDiagram = `
 flowchart TD
     Q["Your question"] --> R["Look up our policies"]
-    R --> G{"How good is the match?"}
-    G -->|Strong| H["Use it directly"]
-    G -->|Unsure| A["Also search more widely"]
-    G -->|Weak| L["Rephrase and search again"]
-    H --> OUT["Write the answer"]
-    A --> OUT
-    L --> OUT
+    R --> G["Score how well each one matches"]
+    G --> D["Strong: use it as it is<br/>Unsure: search more widely<br/>Weak: rephrase and retry"]
+    D --> OUT["Write the answer"]
   `;
 
   const paymentDiagram = `
@@ -331,15 +327,19 @@ flowchart TD
     S["Start the order"] --> R["Hold the stock"]
     R --> P["Take the test payment"]
     P --> C["Confirm the order"]
-    P -.->|Payment fails| U["Undo each step in reverse"]
-    R -.->|Stock fails| U
+    C ~~~ F["If any step fails"]
+    F --> U["Undo the earlier steps, newest first"]
+
+    style F fill:#1E1E1E,stroke:#DC2626,color:#FAFAFA
+    style U fill:#1E1E1E,stroke:#DC2626,color:#FAFAFA
   `;
 
   const memoryDiagram = `
 flowchart TD
-    AG["The agent"] --> M1["This session: cart and haggling (2 hours)"]
-    AG --> M2["Your history: orders and past claims"]
-    AG --> M3["Your preferences: brands and specs"]
+    subgraph AG["The agent remembers"]
+      direction TB
+      M1["This session: cart and haggling"] ~~~ M2["Your history: orders and claims"] ~~~ M3["Your preferences: brands and specs"]
+    end
   `;
 
   const toolsDiagram = `
@@ -356,7 +356,7 @@ flowchart TD
     { label: 'Tools agents can use', value: telemetry?.pillars?.['3_json_rpc_2_mcp_server']?.registered_tools_count ?? 7 },
   ];
 
-  const sectionShell = 'bg-[#141414] p-5 sm:p-6 rounded-xl border border-[#27272A] space-y-4';
+  const sectionShell = 'bg-[#141414] p-3 sm:p-6 rounded-xl border border-[#27272A] space-y-4';
   const card = 'p-3.5 bg-[#1E1E1E] border border-[#27272A] rounded-lg space-y-1';
   const cardTitle = 'font-bold text-[#FAFAFA] text-sm flex items-center gap-2';
   const cardText = 'text-xs sm:text-sm text-[#A1A1AA]';
@@ -375,7 +375,7 @@ flowchart TD
 
   return (
     <div className="min-h-screen bg-blade-canvas-bg text-blade-text-primary flex flex-col font-sans selection:bg-[#0052FF] selection:text-white break-words">
-      <div className="flex-1 w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-6 space-y-6">
+      <div className="flex-1 w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-2 sm:px-8 lg:px-12 py-6 space-y-6">
         <main className="flex-1 flex flex-col gap-6 w-full max-w-full overflow-visible space-y-0">
           <BreadcrumbNav items={[{ label: 'How It Works' }]} />
 

@@ -118,6 +118,13 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
         })
         sku_counter += 1
 
+    def reserve_ids(count: int) -> None:
+        # Wearable variants used to be cross-multiplied with generic specs. Ids
+        # are positional, so the slots are skipped to keep every product id
+        # (referenced by orders and the eval case files) stable.
+        nonlocal sku_counter
+        sku_counter += count
+
     print("Synthesizing authentic unique product records across 6 categories...")
 
     # =========================================================================
@@ -162,6 +169,7 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
                 f"boAt {b_item} in {col}. {desc_base}",
                 {"color": col, "type": "TWS Earbuds"}
             )
+            reserve_ids(4)
 
     for b_item, p_base, desc_base in wearable_watches:
         for col in color_variants:
@@ -172,6 +180,7 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
                 f"boAt {b_item} in {col}. {desc_base}",
                 {"color": col, "type": "Smartwatch"}
             )
+            reserve_ids(4)
 
     # Authentic Noise models (ColorFit series strictly bound to Noise)
     noise_wearables = [
@@ -196,6 +205,7 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
                 f"Official Noise {w_name} in {col}. {desc}",
                 {"brand": "Noise", "color": col, "type": "Wearable"}
             )
+            reserve_ids(3)
 
     # Authentic Fire-Boltt models (Ninja Call, Gladiator, Combat strictly bound to Fire-Boltt)
     fireboltt_wearables = [
@@ -217,6 +227,7 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
                 f"Official Fire-Boltt {w_name} in {col}. {desc}",
                 {"brand": "Fire-Boltt", "color": col, "type": "Wearable"}
             )
+            reserve_ids(3)
 
     # Authentic OnePlus, Realme, Boult, Crossbeats, Fastrack
     other_brand_models = [
@@ -255,6 +266,7 @@ def build_unique_catalog() -> List[Dict[str, Any]]:
                     f"Official {b_name} {m_title} in {col}. {desc}",
                     {"brand": b_name, "color": col, "type": "Wearable"}
                 )
+                reserve_ids(3)
 
     # Flagship Apple, Samsung, Garmin
     flagship_wearables = [

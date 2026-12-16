@@ -10,12 +10,20 @@ from typing import Dict, Iterable, Optional
 from sqlalchemy import select
 
 from core.telemetry import log_debug_telemetry
+from core.ttl_cache import TTLCache
+
+
+_COST_CACHE = TTLCache(ttl_s=60.0)
 
 
 async def get_unit_cost(product_id: str) -> Optional[float]:
     """Unit cost in INR, or None when no cost row exists / the database is unreachable."""
     if not product_id:
         return None
+    return await _COST_CACHE.get_or_load(product_id, lambda: _load_unit_cost(product_id))
+
+
+async def _load_unit_cost(product_id: str) -> Optional[float]:
     from database.models import AsyncSessionLocal, ProductCostRecord
 
     try:
@@ -70,4 +78,6 @@ async def upsert_unit_costs(costs: Dict[str, float], updated_by: str, source: st
                 rec.updated_at = now
                 outcome[pid] = "updated"
         await db.commit()
+    for pid in outcome:
+        _COST_CACHE.invalidate(pid)
     return outcome

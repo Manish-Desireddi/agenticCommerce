@@ -33,7 +33,7 @@ from services.negotiation_guardrails import (
 
 # Free-tier router models answer in 3-9s; the budget bounds a hung call and fails closed. Override per
 # deployment (e.g. 2.0 with a fast paid model).
-CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_LLM_TIMEOUT_S", "10"))
+CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_LLM_TIMEOUT_S", "18"))
 MAX_TOKENS = 500
 
 _SYSTEM_PROMPT = (

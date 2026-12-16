@@ -5,6 +5,7 @@ from typing import Any, Dict, List, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from core.config import settings
 from core.telemetry import log_debug_telemetry
+from core.ttl_cache import TTLCache
 from services.negotiation_guardrails import tranche_offer
 from core.security import (
     get_verified_caller,
@@ -70,8 +71,24 @@ async def _enforce_negotiation_attempt_cap(caller: AuthenticatedIdentity, produc
         )
 
 
+_ALT_SKU_CACHE = TTLCache(ttl_s=120.0)
+_PROFILE_CACHE = TTLCache(ttl_s=60.0)
+
+
 async def _fetch_alternative_skus(product: Dict[str, Any], product_id: str, target_price: float) -> List[Dict[str, Any]]:
     """Real in-stock same-category alternatives nearest the buyer's target price (PostgreSQL)."""
+    # Bucket the target so nearby offers share a result.
+    cache_key = (product.get("category", "Electronics"), product_id, int(target_price // 250))
+    cached = _ALT_SKU_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    alts = await _query_alternative_skus(product, product_id, target_price)
+    if alts:
+        _ALT_SKU_CACHE.put(cache_key, alts)
+    return alts
+
+
+async def _query_alternative_skus(product: Dict[str, Any], product_id: str, target_price: float) -> List[Dict[str, Any]]:
     try:
         from database.models import AsyncSessionLocal
         from sqlalchemy import text
@@ -235,7 +252,10 @@ async def negotiate_price(
                 timer.stages.append((label, (time.perf_counter() - t) * 1000.0))
 
         shopper_profile, alt_skus, margin_res = await asyncio.gather(
-            _timed("p_profile", memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id)),
+            _timed("p_profile", _PROFILE_CACHE.get_or_load(
+                (uid, req.session_id),
+                lambda: memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id),
+            )),
             _timed("p_alts", _fetch_alternative_skus(product, req.product_id, alt_target or orig_price)),
             _timed("p_margin", margin_agent.handle_reserve_floor({
                 "product_id": req.product_id,

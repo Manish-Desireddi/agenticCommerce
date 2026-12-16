@@ -12,6 +12,7 @@ from core.prompt_registry import prompt_registry
 from core.a2a import aget_negotiation_state, asave_negotiation_state, JsonRpcRequest
 from core.redis_bus import redis_bus
 from core.telemetry import log_debug_telemetry, logger as _log
+from core.ttl_cache import TTLCache
 from services.fraud_detector import fraud_scorer
 
 logger = logging.getLogger(__name__)
@@ -247,6 +248,9 @@ def parse_negotiation_offer(raw_text: str, list_price: float) -> tuple[float, in
     return (numeric_offer, qty)
 
 
+_CATALOG_ROW_CACHE = TTLCache(ttl_s=30.0)
+
+
 class MarginOptimizerAgent(BaseAgent):
     """
     Subagent 1 in the 3-Agent Negotiation Swarm.
@@ -279,12 +283,18 @@ class MarginOptimizerAgent(BaseAgent):
             from sqlalchemy import text
             if AsyncSessionLocal is None or not product_id:
                 return None
-            async with AsyncSessionLocal() as db:
-                res = await db.execute(
-                    text("SELECT category, in_stock, stock_quantity, price_inr FROM public.products WHERE id = :pid"),
-                    {"pid": product_id}
-                )
-                return res.first()
+
+            async def _query() -> Optional[Any]:
+                async with AsyncSessionLocal() as db:
+                    res = await db.execute(
+                        text("SELECT category, in_stock, stock_quantity, price_inr FROM public.products WHERE id = :pid"),
+                        {"pid": product_id}
+                    )
+                    row = res.first()
+                    return tuple(row) if row else None
+
+            # 30s window keeps price/stock effectively live while sparing a cross-region read on repeat rounds.
+            return await _CATALOG_ROW_CACHE.get_or_load(product_id, _query)
 
         async def _load_demand_signals() -> Tuple[int, str]:
             from core.redis_client import get_async_redis_client

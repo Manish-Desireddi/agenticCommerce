@@ -1,8 +1,6 @@
 "use client";
 
-import { useBodyScrollLock } from '@/hooks/useBodyScrollLock';
 import React, { useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 
 import { PageBanner } from '@/components/PageBanner';
 import { BreadcrumbNav } from '@/components/BreadcrumbNav';
@@ -19,11 +17,7 @@ import {
   GitBranch,
   Terminal,
   Activity,
-  Gauge,
-  Maximize2,
-  ZoomIn,
-  ZoomOut,
-  X
+  Gauge
 } from "lucide-react";
 import { getApiBaseUrl } from '@/utils/apiConfig';
 
@@ -33,251 +27,75 @@ interface ArchitectureTelemetry {
   pillars?: Record<string, Record<string, any>>;
 }
 
-interface MermaidDiagramProps {
-  id: string;
-  chart: string;
-  title: string;
-  onExpand?: (title: string, svg: string) => void;
+type FlowTone = 'default' | 'accent' | 'warn' | 'danger' | 'ok';
+
+interface FlowStep {
+  text: string;
+  /** Short bullet lines shown inside the step, e.g. the possible outcomes. */
+  options?: string[];
+  tone?: FlowTone;
+  /** Draw no connector above this step (starts a separate branch). */
+  detached?: boolean;
 }
 
-function normalizeMermaidSvg(rawSvg: string): string {
-  if (!rawSvg) return rawSvg;
-  return rawSvg.replace(/<svg\b([^>]*?)>/i, (match, attrs) => {
-    const vbMatch = attrs.match(/viewBox="([^"]+)"/i);
-    let viewBoxAttr = "";
-    if (vbMatch) {
-      viewBoxAttr = `viewBox="${vbMatch[1]}"`;
-    } else {
-      const wMatch = attrs.match(/width="([0-9.]+)(?:px)?"/i);
-      const hMatch = attrs.match(/height="([0-9.]+)(?:px)?"/i);
-      if (wMatch && hMatch) {
-        viewBoxAttr = `viewBox="0 0 ${wMatch[1]} ${hMatch[1]}"`;
-      }
-    }
-    const cleanAttrs = attrs
-      .replace(/\bwidth="[^"]*"/gi, "")
-      .replace(/\bheight="[^"]*"/gi, "")
-      .replace(/\bstyle="[^"]*"/gi, "")
-      .replace(/\bviewBox="[^"]*"/gi, "")
-      .trim();
+const FLOW_TONE: Record<FlowTone, string> = {
+  default: 'border-[#27272A] bg-[#141414]',
+  accent: 'border-[#0052FF] bg-[#1E1E1E]',
+  warn: 'border-[#D97706] bg-[#1E1E1E]',
+  danger: 'border-[#DC2626] bg-[#1E1E1E]',
+  ok: 'border-[#059669] bg-[#141414]',
+};
 
-    return `<svg ${cleanAttrs} ${viewBoxAttr}  width="100%">`;
-  }).replace(/style="[^"]*max-width:[^"]*"/gi, "");
-}
-
-// Natural pixel width of the rendered diagram. Used as a cap so small diagrams
-// are not scaled past their intended size, and as the floor on phones so text
-// stays readable inside the horizontal scroller.
-function naturalSvgWidth(svg: string): number {
-  const vb = svg.match(/viewBox="[-\d.]+\s+[-\d.]+\s+([\d.]+)\s+[\d.]+"/i);
-  const w = vb ? Math.round(parseFloat(vb[1])) : 0;
-  return w > 0 ? w : 640;
-}
-
-function MermaidDiagram({ id, chart, title, onExpand }: MermaidDiagramProps) {
-  const [svgHtml, setSvgHtml] = useState<string>('');
-  const [error, setError] = useState<string | null>(null);
-
-  useEffect(() => {
-    let isMounted = true;
-    const renderChart = async () => {
-      try {
-        const mermaid = (await import('mermaid')).default;
-        mermaid.initialize({
-          startOnLoad: false,
-          theme: 'dark',
-          securityLevel: 'loose',
-          flowchart: { useMaxWidth: false, htmlLabels: false, curve: 'basis', wrappingWidth: 170, padding: 12 },
-          sequence: { useMaxWidth: false },
-          themeVariables: {
-            darkMode: true,
-            background: '#0A0A0A',
-            primaryColor: '#141414',
-            primaryBorderColor: '#0052FF',
-            primaryTextColor: '#FAFAFA',
-            secondaryColor: '#1E1E1E',
-            secondaryBorderColor: '#27272A',
-            secondaryTextColor: '#FAFAFA',
-            tertiaryColor: '#0A0A0A',
-            tertiaryBorderColor: '#27272A',
-            tertiaryTextColor: '#FAFAFA',
-            lineColor: '#0052FF',
-            textColor: '#FAFAFA',
-            mainBkg: '#141414',
-            nodeBorder: '#0052FF',
-            nodeTextColor: '#FAFAFA',
-            edgeLabelBackground: '#1E1E1E',
-            fontSize: '16px',
-            fontFamily: 'ui-sans-serif, system-ui, sans-serif',
-          }
-        });
-        const uniqueId = `mermaid-${id}-${Math.random().toString(36).substring(2, 9)}`;
-        const { svg } = await mermaid.render(uniqueId, chart.trim());
-        if (isMounted) {
-          setSvgHtml(normalizeMermaidSvg(svg));
-          setError(null);
-        }
-      } catch (err: any) {
-        if (isMounted) {
-          setError(err?.message || 'Failed to render diagram');
-        }
-      }
-    };
-    renderChart();
-    return () => {
-      isMounted = false;
-    };
-  }, [id, chart]);
-
+// Plain HTML/CSS instead of an SVG: text stays at its real size and wraps with the screen, whatever the device or zoom.
+function FlowDiagram({ title, steps, numbered = true }: { title: string; steps: FlowStep[]; numbered?: boolean }) {
+  let n = 0;
+  let branched = false;
   return (
-    <div className="relative group bg-[#1E1E1E] border border-[#27272A] rounded-xl p-2 sm:p-6 max-w-full min-w-0">
-      <div className="flex items-center justify-between gap-2 mb-3">
-        <div className="flex sm:hidden items-center">
-          <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded bg-[#141414] border border-[#27272A] text-[10px] text-[#71717A] font-mono">
-            Swipe sideways, or tap Expand
-          </span>
-        </div>
-        {onExpand && svgHtml && (
-          <button
-            type="button"
-            onClick={() => onExpand(title, svgHtml)}
-            className="ml-auto inline-flex items-center gap-1.5 px-2.5 py-1 text-[11px] font-mono font-medium rounded-md bg-[#141414] hover:bg-[#262626] text-[#71717A] hover:text-[#FAFAFA] border border-[#27272A] transition-colors cursor-pointer"
-            title="Expand diagram to fullscreen"
-            aria-label="Expand diagram to fullscreen"
-          >
-            <Maximize2 className="w-3.5 h-3.5 shrink-0 text-[#0052FF]" />
-            <span>Expand Diagram</span>
-          </button>
-        )}
-      </div>
-
-      {error ? (
-        <div className="text-xs text-rose-400 p-4 text-center font-mono">
-          This diagram could not be shown.
-        </div>
-      ) : svgHtml ? (
-        <div className="w-full overflow-x-auto py-3">
-          <div
-            className="mx-auto w-max sm:w-full sm:max-w-[var(--dw)] [&_svg]:!h-auto [&_svg]:!w-[var(--dwm)] [&_svg]:!max-w-none sm:[&_svg]:!w-full"
-            style={{
-              '--dw': `${Math.min(naturalSvgWidth(svgHtml), 1100)}px`,
-              '--dwm': `${Math.min(naturalSvgWidth(svgHtml), 720)}px`,
-            } as React.CSSProperties}
-            dangerouslySetInnerHTML={{ __html: svgHtml }}
-          />
-        </div>
-      ) : (
-        <div className="w-full h-48 skeleton-shimmer rounded-lg flex items-center justify-center text-xs text-[#71717A]">
-          Loading diagram...
-        </div>
-      )}
-    </div>
-  );
-}
-
-
-function DiagramLightbox({
-  title,
-  svgHtml,
-  onClose,
-}: {
-  title: string;
-  svgHtml: string;
-  onClose: () => void;
-}) {
-  const [zoom, setZoom] = useState<number>(1.5);
-
-  useBodyScrollLock(true);
-  useEffect(() => {
-    const handleKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', handleKeyDown);
-    return () => window.removeEventListener('keydown', handleKeyDown);
-  }, [onClose]);
-
-  if (typeof document === 'undefined') return null;
-
-  return createPortal(
-    <div
-      className="fixed inset-0 z-[200] flex flex-col bg-[#0A0A0A] p-4 sm:p-6 overflow-hidden animate-fade-in"
-      role="dialog"
-      aria-modal="true"
-      aria-label={title}
-    >
-      <div className="flex items-center justify-between pb-3 border-b border-[#27272A] shrink-0">
-        <div className="flex items-center gap-2.5">
-          <div className="w-8 h-8 rounded-lg bg-[#1E1E1E] border border-[#27272A] flex items-center justify-center text-[#0052FF]">
-            <Workflow className="w-4 h-4" />
-          </div>
-          <div>
-            <h3 className="text-sm font-bold text-[#FAFAFA]">{title}</h3>
-            <p className="text-[11px] text-[#71717A] font-mono">Diagram view • Zoom {Math.round(zoom * 100)}%</p>
-          </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <div className="flex items-center border border-[#27272A] rounded-lg bg-[#1E1E1E] overflow-hidden">
-            <button
-              type="button"
-              onClick={() => setZoom((prev) => Math.max(0.5, Math.round((prev - 0.25) * 100) / 100))}
-              className="p-2 text-[#71717A] hover:text-[#FAFAFA] hover:bg-[#141414] transition-colors cursor-pointer"
-              title="Zoom Out"
-              aria-label="Zoom Out"
-            >
-              <ZoomOut className="w-4 h-4" />
-            </button>
-            <span className="px-2 text-xs font-mono text-[#A1A1AA] border-x border-[#27272A]">
-              {Math.round(zoom * 100)}%
-            </span>
-            <button
-              type="button"
-              onClick={() => setZoom((prev) => Math.min(3.0, Math.round((prev + 0.25) * 100) / 100))}
-              className="p-2 text-[#71717A] hover:text-[#FAFAFA] hover:bg-[#141414] transition-colors cursor-pointer"
-              title="Zoom In"
-              aria-label="Zoom In"
-            >
-              <ZoomIn className="w-4 h-4" />
-            </button>
-          </div>
-
-          <button
-            type="button"
-            onClick={() => setZoom(1)}
-            className="px-2.5 py-1.5 text-xs font-mono text-[#71717A] hover:text-[#FAFAFA] bg-[#1E1E1E] hover:bg-[#141414] border border-[#27272A] rounded-lg transition-colors cursor-pointer"
-            title="Reset Zoom"
-          >
-            Reset
-          </button>
-
-          <button
-            type="button"
-            onClick={onClose}
-            className="p-2 text-[#71717A] hover:text-[#FAFAFA] bg-[#1E1E1E] hover:bg-[#141414] border border-[#27272A] rounded-lg transition-colors cursor-pointer"
-            title="Close Lightbox"
-            aria-label="Close Lightbox"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-      </div>
-
-      <div className="flex-1 w-full max-w-5xl mx-auto overflow-auto flex items-center justify-center p-4">
-        <div
-          className="transition-transform duration-150 origin-center max-w-none [&_svg]:max-w-none [&_svg]:h-auto"
-          style={{ transform: `scale(${zoom})` }}
-          dangerouslySetInnerHTML={{ __html: svgHtml }}
-        />
-      </div>
-    </div>,
-    document.body
+    <figure className="bg-[#1E1E1E] border border-[#27272A] rounded-xl p-3 sm:p-6 m-0" aria-label={title}>
+      <figcaption className="sr-only">{title}</figcaption>
+      <ol className="mx-auto w-full max-w-md list-none p-0 m-0 flex flex-col">
+        {steps.map((step, i) => {
+          const showConnector = i > 0 && !step.detached;
+          const gap = i > 0 && step.detached;
+          if (step.detached) branched = true;
+          const showNumber = numbered && !step.detached && !branched;
+          if (showNumber) n += 1;
+          return (
+            <li key={i} className={`flex flex-col items-stretch ${gap ? 'mt-5' : ''}`}>
+              {showConnector && (
+                <span aria-hidden="true" className="self-center flex flex-col items-center py-0.5">
+                  <span className="block w-px h-3 bg-[#3F3F46]" />
+                  <span className="block w-0 h-0 border-x-[5px] border-x-transparent border-t-[6px] border-t-[#3F3F46]" />
+                </span>
+              )}
+              <div className={`rounded-lg border px-3.5 py-3 text-[15px] leading-snug text-[#FAFAFA] ${FLOW_TONE[step.tone ?? 'default']}`}>
+                <div className="flex items-start gap-2.5">
+                  {showNumber && (
+                    <span aria-hidden="true" className="shrink-0 mt-px w-5 h-5 rounded-full bg-[#27272A] text-[11px] font-mono font-bold text-[#A1A1AA] flex items-center justify-center">
+                      {n}
+                    </span>
+                  )}
+                  <span className="min-w-0 break-words">{step.text}</span>
+                </div>
+                {step.options && (
+                  <ul className="mt-2 space-y-1 pl-1 text-sm text-[#A1A1AA] list-none">
+                    {step.options.map((o) => (
+                      <li key={o} className="flex gap-2"><span aria-hidden="true" className="text-[#52525B]">•</span><span className="min-w-0 break-words">{o}</span></li>
+                    ))}
+                  </ul>
+                )}
+              </div>
+            </li>
+          );
+        })}
+      </ol>
+    </figure>
   );
 }
 
 export default function DocsPage() {
   const [telemetry, setTelemetry] = useState<ArchitectureTelemetry | null>(null);
   const [loadingTelemetry, setLoadingTelemetry] = useState<boolean>(true);
-  const [lightboxDiagram, setLightboxDiagram] = useState<{ title: string; svg: string } | null>(null);
 
   const fetchTelemetry = async () => {
     try {
@@ -295,59 +113,44 @@ export default function DocsPage() {
     fetchTelemetry();
   }, []);
 
-  const expand = (t: string, svg: string) => setLightboxDiagram({ title: t, svg });
+  const requestFlowSteps: FlowStep[] = [
+    { text: 'You ask for something', tone: 'default' },
+    { text: 'Quick check: simple asks are answered at once', tone: 'accent' },
+    { text: 'Find matching products and policies', tone: 'warn' },
+    { text: 'The agent picks the right tools', tone: 'accent' },
+    { text: 'Rules check prices and refunds', tone: 'danger' },
+    { text: 'You get the answer', tone: 'ok' },
+  ];
 
-  // Vertical flows with short labels: they fit a phone screen at full text size.
-  const requestFlowDiagram = `
-flowchart TD
-    Q["You ask for something"] --> IR["Quick check: simple asks are answered at once"]
-    IR --> RET["Find matching products and policies"]
-    RET --> AG["The agent picks the right tools"]
-    AG --> FW["Rules check prices and refunds"]
-    FW --> ANS["You get the answer"]
+  const matchCheckSteps: FlowStep[] = [
+    { text: 'Your question' },
+    { text: 'Look up our policies', tone: 'accent' },
+    { text: 'Score how well each one matches', tone: 'accent' },
+    { text: 'Then, depending on the score:', tone: 'warn', options: ['Strong: use it as it is', 'Unsure: search more widely', 'Weak: rephrase and retry'] },
+    { text: 'Write the answer', tone: 'ok' },
+  ];
 
-    style Q fill:#141414,stroke:#27272A,color:#FAFAFA
-    style IR fill:#1E1E1E,stroke:#0052FF,color:#FAFAFA
-    style RET fill:#1E1E1E,stroke:#D97706,color:#FAFAFA
-    style AG fill:#1E1E1E,stroke:#0052FF,color:#FAFAFA
-    style FW fill:#1E1E1E,stroke:#DC2626,color:#FAFAFA
-    style ANS fill:#141414,stroke:#059669,color:#FAFAFA
-  `;
+  const paymentSteps: FlowStep[] = [
+    { text: 'Start the order' },
+    { text: 'Hold the stock', tone: 'accent' },
+    { text: 'Take the test payment', tone: 'accent' },
+    { text: 'Confirm the order', tone: 'ok' },
+    { text: 'If any step fails', tone: 'danger', detached: true },
+    { text: 'Undo the earlier steps, newest first', tone: 'danger' },
+  ];
 
-  const matchCheckDiagram = `
-flowchart TD
-    Q["Your question"] --> R["Look up our policies"]
-    R --> G["Score how well each one matches"]
-    G --> D["Strong: use it as it is<br/>Unsure: search more widely<br/>Weak: rephrase and retry"]
-    D --> OUT["Write the answer"]
-  `;
+  const toolsSteps: FlowStep[] = [
+    { text: 'An agent needs something' },
+    { text: 'Looks at the shared list of tools', tone: 'accent' },
+    { text: 'Calls one: search, hold a price, check stock', tone: 'accent' },
+    { text: 'Gets a result back', tone: 'ok' },
+  ];
 
-  const paymentDiagram = `
-flowchart TD
-    S["Start the order"] --> R["Hold the stock"]
-    R --> P["Take the test payment"]
-    P --> C["Confirm the order"]
-    C ~~~ F["If any step fails"]
-    F --> U["Undo the earlier steps, newest first"]
-
-    style F fill:#1E1E1E,stroke:#DC2626,color:#FAFAFA
-    style U fill:#1E1E1E,stroke:#DC2626,color:#FAFAFA
-  `;
-
-  const memoryDiagram = `
-flowchart TD
-    subgraph AG["The agent remembers"]
-      direction TB
-      M1["This session: cart, haggling"] ~~~ M2["Your history: orders, claims"] ~~~ M3["Your preferences: brands, specs"]
-    end
-  `;
-
-  const toolsDiagram = `
-flowchart TD
-    A["An agent needs something"] --> L["Looks at the shared list of tools"]
-    L --> T["Calls one: search, hold a price, check stock"]
-    T --> R["Gets a result back"]
-  `;
+  const memorySteps: FlowStep[] = [
+    { text: 'This session: cart, haggling', detached: true },
+    { text: 'Your history: orders, claims', detached: true, tone: 'accent' },
+    { text: 'Your preferences: brands, specs', detached: true, tone: 'warn' },
+  ];
 
   const stats = [
     { label: 'Saved agent steps', value: telemetry?.pillars?.['2_checkpointed_react_state_machine']?.persisted_checkpoints_count ?? 0 },
@@ -449,7 +252,7 @@ flowchart TD
                 <p className={cardText}>
                   Every request follows the same path, so the answer is quick for simple asks and careful for anything that touches money.
                 </p>
-                <MermaidDiagram id="request-flow" chart={requestFlowDiagram} title="How a question is answered" onExpand={expand} />
+                <FlowDiagram title="How a question is answered" steps={requestFlowSteps} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className={card}>
                     <h4 className={cardTitle}><Activity className="w-4 h-4 text-[#0052FF]" /> Quick check first</h4>
@@ -460,7 +263,7 @@ flowchart TD
                     <p className="text-xs text-[#71717A]">The server keeps a single reusable connection to the AI provider and retries politely if it is busy, which keeps replies fast.</p>
                   </div>
                 </div>
-                <MermaidDiagram id="match-check" chart={matchCheckDiagram} title="Checking that a policy answer is trustworthy" onExpand={expand} />
+                <FlowDiagram title="Checking that a policy answer is trustworthy" steps={matchCheckSteps} />
                 <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
                   <div className={card}>
                     <h4 className={cardTitle}><Database className="w-4 h-4 text-[#0052FF]" /> It checks its own sources</h4>
@@ -480,7 +283,7 @@ flowchart TD
                 <p className={cardText}>
                   Orders can be split across payments, repeated on a schedule, or refunded after a return. If any step fails, the earlier steps are reversed in the opposite order.
                 </p>
-                <MermaidDiagram id="payment-flow" chart={paymentDiagram} title="What happens when an order is placed" onExpand={expand} />
+                <FlowDiagram title="What happens when an order is placed" steps={paymentSteps} />
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className={card}>
                     <span className={cardTitle}>Undo when something fails</span>
@@ -495,7 +298,7 @@ flowchart TD
                     <p className="text-xs text-[#71717A]">Orders, carts and saved payments are locked to your account at the database level. Other shoppers cannot see them.</p>
                   </div>
                 </div>
-                <MermaidDiagram id="tools" chart={toolsDiagram} title="How agents use shared tools" onExpand={expand} />
+                <FlowDiagram title="How agents use shared tools" steps={toolsSteps} />
                 <div className={card}>
                   <h4 className={cardTitle}><Terminal className="w-4 h-4 text-[#0052FF]" /> A shared list of tools</h4>
                   <p className="text-xs text-[#71717A]">Agents find and call tools through an open standard called MCP, so different agents can work together without custom wiring.</p>
@@ -509,7 +312,7 @@ flowchart TD
                 <p className={cardText}>
                   Agents keep context in three places, so they can pick up where you left off without storing more than they need.
                 </p>
-                <MermaidDiagram id="memory" chart={memoryDiagram} title="What the agents remember" onExpand={expand} />
+                <FlowDiagram title="What the agents remember" steps={memorySteps} numbered={false} />
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className={card}>
                     <span className={cardTitle}>This session</span>
@@ -592,13 +395,6 @@ flowchart TD
           </div>
         </main>
       </div>
-      {lightboxDiagram && (
-        <DiagramLightbox
-          title={lightboxDiagram.title}
-          svgHtml={lightboxDiagram.svg}
-          onClose={() => setLightboxDiagram(null)}
-        />
-      )}
     </div>
   );
 }

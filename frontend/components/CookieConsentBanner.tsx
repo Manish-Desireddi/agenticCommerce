@@ -66,17 +66,17 @@ export const CookieConsentBanner: React.FC = () => {
     <div
       role="region"
       aria-label="Cookie Consent Preferences"
-      className="fixed bottom-4 left-4 right-4 md:left-auto md:right-4 md:max-w-lg z-50 animate-in fade-in slide-in-from-bottom-4 duration-300"
+      className="fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-2 right-2 sm:bottom-4 sm:left-4 sm:right-4 md:left-auto md:right-4 md:max-w-lg z-50 animate-in fade-in slide-in-from-bottom-4 duration-300"
     >
-      <div className="blade-card p-5 max-h-[85dvh] overflow-y-auto bg-blade-surface text-blade-high-contrast border border-blade-border flex flex-col gap-4">
+      <div className="blade-card p-3 sm:p-5 max-h-[60dvh] sm:max-h-[85dvh] overflow-y-auto bg-blade-surface text-blade-high-contrast border border-blade-border flex flex-col gap-4">
         <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
-            <div className="p-2 rounded-lg bg-[#1E1E1E] text-blade-primary-accent">
+            <div className="hidden sm:block p-2 rounded-lg bg-[#1E1E1E] text-blade-primary-accent">
               <Cookie className="w-5 h-5" />
             </div>
             <div>
               <h3 className="text-sm font-bold text-blade-high-contrast">Cookie & Privacy Preferences</h3>
-              <p className="text-[11px] text-blade-muted">GDPR & DPDP Act (2023) Compliance</p>
+              <p className="hidden sm:block text-[11px] text-blade-muted">GDPR & DPDP Act (2023) Compliance</p>
             </div>
           </div>
           <button
@@ -88,8 +88,8 @@ export const CookieConsentBanner: React.FC = () => {
           </button>
         </div>
 
-        <p className="text-xs text-blade-text-secondary leading-relaxed">
-          We use strictly essential cookies for secure transactions and optional anonymized telemetry to improve our multi-agent commerce reasoning. We never sell your personal data.
+        <p className="text-[11px] sm:text-xs text-blade-text-secondary leading-snug sm:leading-relaxed">
+          We use strictly essential cookies for secure transactions and optional anonymized telemetry to improve the shopping experience. We never sell your personal data.
           Review our{' '}
           <Link href="/privacy" className="text-blade-primary-accent underline underline-offset-2 hover:opacity-80">
             Privacy Policy

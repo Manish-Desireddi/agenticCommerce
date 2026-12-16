@@ -75,7 +75,7 @@ function MobileNavDrawer({
           animate={{ opacity: 1, y: 0 }}
           exit={{ opacity: 0, y: -8 }}
           transition={{ duration: 0.18, ease: 'easeOut' }}
-          className="md:hidden border-t border-[#27272A] bg-[#141414] px-4 py-3 flex flex-col gap-1 overflow-hidden font-sans"
+          className="lg:hidden border-t border-[#27272A] bg-[#141414] px-4 py-3 flex flex-col gap-1 overflow-hidden font-sans"
           aria-label="Mobile Navigation Menu"
         >
           <button
@@ -287,10 +287,10 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
               aria-label="Agentic Commerce Home"
             >
               <div className="flex items-center justify-center shrink-0">
-                <AgenticCommerceLogo className="h-7 sm:h-9 md:h-10 w-auto" />
+                <AgenticCommerceLogo className="h-7 sm:h-9 lg:h-10 w-auto" />
               </div>
               <div className="flex flex-col shrink-0 min-w-0">
-                <span className="font-bold tracking-wider text-white text-[11px] sm:text-xs md:hidden xl:inline xl:text-sm uppercase shrink-0 whitespace-nowrap leading-tight py-0.5">
+                <span className="font-bold tracking-wider text-white text-[11px] max-[400px]:hidden sm:text-xs lg:hidden 2xl:inline 2xl:text-sm uppercase shrink-0 whitespace-nowrap leading-tight py-0.5">
                   AGENTIC COMMERCE
                 </span>
               </div>
@@ -298,7 +298,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
           </div>
 
           {/* Centered Floating Notch Dock with Sliding Framer Motion Pill */}
-          <div className="hidden md:flex items-center gap-1 bg-[#1E1E1E] border border-[#27272A] rounded-2xl px-2 py-1 relative">
+          <div className="hidden lg:flex items-center gap-1 bg-[#1E1E1E] border border-[#27272A] rounded-2xl px-2 py-1 relative">
             <nav className="flex items-center gap-1 text-xs font-medium relative" aria-label="Main Navigation">
               {NAV_ITEMS.map((item) => {
                 const isActive = pathname === item.href;
@@ -399,13 +399,13 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
             <button
               type="button"
               onClick={() => window.dispatchEvent(new CustomEvent('agentic:open_command_palette'))}
-              className="h-9 flex items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 rounded-md bg-[#1E1E1E] hover:bg-[#141414] border border-[#27272A] hover:border-[#0052FF] text-xs text-[#A1A1AA] transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
+              className="h-9 flex max-[400px]:hidden items-center gap-1.5 sm:gap-2 px-2.5 sm:px-3 rounded-md bg-[#1E1E1E] hover:bg-[#141414] border border-[#27272A] hover:border-[#0052FF] text-xs text-[#A1A1AA] transition-all cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
               title="Open Command Palette (⌘K)"
               aria-label="Open Command Palette"
             >
               <Search className="w-3.5 h-3.5 text-[#71717A]" />
-              <span className="hidden xl:inline text-[#A1A1AA]">Search</span>
-              <kbd className="hidden sm:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono text-[#71717A] bg-[#0A0A0A] border border-[#27272A] rounded">
+              <span className="hidden 2xl:inline text-[#A1A1AA]">Search</span>
+              <kbd className="hidden lg:inline-flex items-center gap-0.5 px-1.5 py-0.5 text-[10px] font-mono text-[#71717A] bg-[#0A0A0A] border border-[#27272A] rounded">
                 ⌘K
               </kbd>
             </button>
@@ -423,14 +423,14 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
 
             {/* User Profile / Auth Badge */}
             {user ? (
-              <div className="hidden sm:flex items-center gap-1.5 shrink-0 min-w-0">
+              <div className="hidden lg:flex items-center gap-1.5 shrink-0 min-w-0">
                 <Link
                   href="/profile"
                   className="h-9 inline-flex items-center gap-1.5 px-3 rounded-md bg-[#1E1E1E] hover:bg-[#141414] border border-[#27272A] hover:border-[#0052FF] text-xs font-medium text-[#FAFAFA] transition-all shrink-0 min-w-0 max-w-[120px] sm:max-w-[160px]"
                   title={`Logged in as ${user.full_name || user.email} (${user.role}) - View Profile`}
                 >
                   <UserCheck className="w-3.5 h-3.5 text-[#059669] shrink-0" />
-                  <span className="truncate max-w-[75px] sm:max-w-[115px] md:hidden xl:inline font-sans font-medium text-[#FAFAFA]">
+                  <span className="truncate max-w-[75px] sm:max-w-[115px] lg:hidden 2xl:inline font-sans font-medium text-[#FAFAFA]">
                     {user.full_name || 'Agentic Shopper'}
                   </span>
                 </Link>
@@ -472,7 +472,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                 onClick={handleSignOutClick}
                 aria-label={confirmingSignOut ? "Confirm sign out" : "Sign Out"}
                 title={confirmingSignOut ? "Tap again to sign out" : "Sign Out"}
-                className="h-9 w-9 md:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#DC2626] text-[#71717A] hover:text-[#FFFFFF] border border-[#27272A] hover:border-[#DC2626] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
+                className="h-9 w-9 lg:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#DC2626] text-[#71717A] hover:text-[#FFFFFF] border border-[#27272A] hover:border-[#DC2626] transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
               >
                 <LogOut className="w-3.5 h-3.5" />
               </button>
@@ -481,7 +481,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
                 href="/login"
                 aria-label="Sign In"
                 title="Sign In"
-                className="h-9 w-9 md:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#141414] border border-[#0052FF] text-[#0052FF] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
+                className="h-9 w-9 lg:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] hover:bg-[#141414] border border-[#0052FF] text-[#0052FF] transition-colors shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
               >
                 <LogIn className="w-3.5 h-3.5" />
               </Link>
@@ -491,7 +491,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
             <Link
               href="/settings"
               aria-label="Open settings and AI model"
-              className={`h-9 w-9 hidden md:inline-flex items-center justify-center rounded-md border text-xs font-mono transition-all active:scale-95 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF] ${
+              className={`h-9 w-9 hidden lg:inline-flex items-center justify-center rounded-md border text-xs font-mono transition-all active:scale-95 cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF] ${
                 pathname === '/settings'
                   ? 'bg-[#141414] border-[#0052FF] text-[#0052FF]'
                   : 'bg-[#1E1E1E] hover:bg-[#141414] border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA]'
@@ -508,7 +508,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
               className="h-9 blade-btn-primary flex items-center gap-1.5 text-xs px-3 rounded-md cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
             >
               <ShoppingCart className="w-3.5 h-3.5" />
-              <span className="hidden sm:inline md:hidden xl:inline">Cart</span>
+              <span className="hidden sm:inline lg:hidden 2xl:inline">Cart</span>
               {totalCartCount > 0 && (
                 <span className="px-1.5 py-0.2 rounded-full bg-[#0035A8] text-white text-[10px] font-mono font-bold tabular-nums">
                   {totalCartCount}
@@ -521,7 +521,7 @@ export const NavigationHeader: React.FC<NavigationHeaderProps> = ({
               aria-label={isMobileMenuOpen ? 'Close navigation menu' : 'Open navigation menu'}
               aria-expanded={isMobileMenuOpen}
               aria-controls="mobile-nav-menu"
-              className="h-9 w-9 md:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] hover:text-blade-primary-accent transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
+              className="h-9 w-9 lg:hidden inline-flex items-center justify-center rounded-md bg-[#1E1E1E] border border-[#27272A] hover:border-[#0052FF] text-[#FAFAFA] hover:text-blade-primary-accent transition-colors cursor-pointer shrink-0 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
               onClick={() => setIsMobileMenuOpen(!isMobileMenuOpen)}
             >
               {isMobileMenuOpen ? <X className="w-5 h-5 sm:w-6 sm:h-6" /> : <Menu className="w-5 h-5 sm:w-6 sm:h-6" />}

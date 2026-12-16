@@ -42,11 +42,11 @@ export function ResolutionAuditLedger({
           <div className="flex items-center gap-2">
             <Receipt className="w-4 h-4 text-[#0052FF]" />
             <h2 className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider font-mono">
-              Resolution Ledger ({filteredTrail.length} Records)
+              Past Claims ({filteredTrail.length})
             </h2>
           </div>
           <p className="text-[11px] text-[#71717A] font-sans italic sm:ml-6">
-            A chronological record of verified claims, policy evaluations, and settled refunds.
+            Your claims and what was decided, newest first.
           </p>
         </div>
         <button
@@ -59,7 +59,7 @@ export function ResolutionAuditLedger({
 
       {filteredTrail.length === 0 ? (
         <div className="py-6 text-center text-[#71717A] font-sans text-xs">
-          No resolution records logged yet. Evaluate and execute a claim above to record transactions.
+          No claims yet. Check a claim above and it will show up here.
         </div>
       ) : (
         <div className="w-full min-w-0">
@@ -69,8 +69,8 @@ export function ResolutionAuditLedger({
               <thead>
                 <tr className="border-b border-[#27272A] text-[#71717A] text-[10px] uppercase">
                   <th className="pb-2 w-[16%]">Date</th>
-                  <th className="pb-2 w-[18%]">Order Reference</th>
-                  <th className="pb-2 w-[24%]">Claim Reason</th>
+                  <th className="pb-2 w-[18%]">Order</th>
+                  <th className="pb-2 w-[24%]">Reason</th>
                   <th className="pb-2 w-[12%]">Decision</th>
                   <th className="pb-2 w-[12%]">Action</th>
                   <th className="pb-2 w-[18%] text-right">Amount (₹)</th>
@@ -136,7 +136,7 @@ export function ResolutionAuditLedger({
                   <div className="flex items-start justify-between gap-2">
                     <div>
                       <span className="text-[10px] font-mono text-[#71717A] uppercase tracking-wider block">
-                        Order Reference
+                        Order
                       </span>
                       <span className="font-mono font-bold text-xs text-[#0052FF]">
                         {rec.order_id}
@@ -159,7 +159,7 @@ export function ResolutionAuditLedger({
                   </div>
 
                   <div className="flex items-center justify-between pt-1 font-mono">
-                    <span className="text-[#71717A] text-[11px]">Settled Amount:</span>
+                    <span className="text-[#71717A] text-[11px]">Amount:</span>
                     <span className="font-black text-sm text-[#FAFAFA] tabular-nums">
                       ₹{formatINR(amt)}
                     </span>

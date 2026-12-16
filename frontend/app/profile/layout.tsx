@@ -1,7 +1,7 @@
 import type { Metadata } from 'next';
 
 export const metadata: Metadata = {
-  title: 'Profile & Spending Limits',
+  title: 'Your Profile',
   description: 'Your identity, loyalty tier and spend caps.',
 };
 

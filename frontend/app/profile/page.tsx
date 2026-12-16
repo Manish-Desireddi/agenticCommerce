@@ -108,7 +108,7 @@ export default function ProfilePage() {
         setSingleLimitInr(data.single_limit_inr);
         setDailyCapInr(data.daily_cap_inr);
       } else {
-        setLoadError(res.status === 429 ? 'The server is busy. Please retry in a moment.' : `Could not load your profile (HTTP ${res.status}).`);
+        setLoadError(res.status === 429 ? 'The server is busy. Please retry in a moment.' : `Could not load your profile (error ${res.status}).`);
         if (user) setFullName(user.full_name || 'Agentic Shopper');
       }
 
@@ -161,7 +161,7 @@ export default function ProfilePage() {
         setSingleLimitInr(updated.single_limit_inr);
         setDailyCapInr(updated.daily_cap_inr);
         setOpenRouterKey('');
-        toast.success('Standing mandate preferences persisted to database ledger.');
+        toast.success('Your profile and spending limits are saved.');
       } else {
         const errData = await res.json().catch(() => ({}));
         toast.error(errData.detail || 'Failed to update profile.');
@@ -189,12 +189,12 @@ export default function ProfilePage() {
 
   return (
     <div className="w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-6 space-y-6 font-sans">
-      <BreadcrumbNav items={[{ label: 'User Profile' }]} />
+      <BreadcrumbNav items={[{ label: 'Profile' }]} />
 
       <PageBanner
         title="Profile & Spending Limits"
-        description="Manage your identity, loyalty tier, spend caps for recurring orders, and your OpenRouter key."
-        badgeText="Account Governance"
+        description="Update your details, check your loyalty tier, set spending limits for scheduled payments, and add your own AI key."
+        badgeText="Your Account"
         BadgeIcon={User}
       />
 
@@ -203,9 +203,9 @@ export default function ProfilePage() {
           <div className="w-12 h-12 rounded-xl bg-[#1E1E1E] border border-[#27272A] flex items-center justify-center text-blade-primary-accent mx-auto">
             <Lock className="w-6 h-6 text-[#0052FF]" />
           </div>
-          <h2 className="text-xl font-bold text-blade-text-primary">Authenticated Session Required</h2>
+          <h2 className="text-xl font-bold text-blade-text-primary">Sign In Required</h2>
           <p className="text-xs text-blade-text-muted leading-relaxed">
-            Sign in to view your verified loyalty tier, manage recurring-order spend caps, and add your OpenRouter key.
+            Sign in to see your loyalty tier, set spending limits for scheduled payments, and add your own AI key.
           </p>
           <div className="pt-2 flex flex-col sm:flex-row gap-3 justify-center">
             <button
@@ -213,7 +213,7 @@ export default function ProfilePage() {
               onClick={() => loginAsGuest()}
               className="blade-btn-primary px-6 py-2.5 text-xs font-bold cursor-pointer"
             >
-              Continue as Guest Shopper
+              Continue as Guest
             </button>
             <Link
               href="/login"
@@ -259,13 +259,13 @@ export default function ProfilePage() {
               <div className="flex items-center gap-2 border-b border-[#27272A] pb-3">
                 <User className="w-4 h-4 text-blade-primary-accent" />
                 <h3 className="text-sm font-bold text-blade-text-primary uppercase tracking-wider">
-                  Personal Identity
+                  Your Details
                 </h3>
               </div>
 
               <div className="space-y-3">
                 <div>
-                  <label className="block text-xs font-semibold text-blade-text-muted mb-1">Full Legal Name</label>
+                  <label className="block text-xs font-semibold text-blade-text-muted mb-1">Full Name</label>
                   <input
                     type="text"
                     value={fullName}
@@ -283,7 +283,7 @@ export default function ProfilePage() {
                       {(() => {
                         const email = profile?.email || user?.email || '';
                         if (!email || email.endsWith('@guest.agentic-commerce.internal') || user?.id?.startsWith('usr_guest_')) {
-                          return 'Guest Session (No email linked)';
+                          return 'Guest (no email linked)';
                         }
                         return email;
                       })()}
@@ -323,7 +323,7 @@ export default function ProfilePage() {
                   <div className="flex items-center justify-between">
                     <span className="text-xs font-semibold text-blade-text-muted flex items-center gap-1.5">
                       <Award className="w-3.5 h-3.5 text-amber-500" />
-                      Verified Loyalty Tier
+                      Loyalty Tier
                     </span>
                     <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded text-[11px] font-mono font-bold uppercase bg-[#D97706] text-white font-bold border-transparent">
                       <ShieldCheck className="w-3 h-3 text-emerald-400" />
@@ -333,7 +333,7 @@ export default function ProfilePage() {
 
                   <div className="p-3 bg-[#1E1E1E] rounded-[4px] border border-[#27272A] space-y-2">
                     <div className="flex items-center justify-between text-xs">
-                      <span className="text-blade-text-muted">Cumulative Paid Spend:</span>
+                      <span className="text-blade-text-muted">Total spent so far:</span>
                       <span className="font-mono font-bold text-blade-text-primary">
                         ₹{cumulativeSpend.toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                       </span>
@@ -347,19 +347,19 @@ export default function ProfilePage() {
                     </div>
 
                     <div className="flex items-center justify-between text-[10px] text-blade-text-muted font-mono">
-                      <span>{progressPercent}% towards next tier</span>
+                      <span>{progressPercent}% of the way to the next tier</span>
                       <span>
-                        {nextTier ? `₹${neededSpend.toLocaleString('en-IN')} to ${nextTier}` : 'Top Tier Reached'}
+                        {nextTier ? `₹${neededSpend.toLocaleString('en-IN')} to ${nextTier}` : 'Top tier reached'}
                       </span>
                     </div>
                   </div>
                   <p className="text-[10px] text-blade-text-muted">
-                    Calculated from your settled orders.
+                    Based on your completed orders.
                   </p>
                 </div>
               </div>
 
-              {/* Store Credit Wallet Ledger Card */}
+              {/* Store credit */}
               <div className="p-4 bg-[#1E1E1E] rounded-xl border border-[#059669] space-y-2">
                 <div className="flex items-center justify-between">
                   <div className="flex items-center gap-2">
@@ -369,7 +369,7 @@ export default function ProfilePage() {
                     </span>
                   </div>
                   <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#059669] text-white font-bold border border-transparent">
-                    Instant Voucher Ledger
+                    Store credit
                   </span>
                 </div>
                 <div className="flex items-baseline justify-between pt-1">
@@ -377,18 +377,18 @@ export default function ProfilePage() {
                     ₹{(profile?.store_credit_balance_inr || 0).toLocaleString('en-IN', { minimumFractionDigits: 2 })}
                   </span>
                   <span className="text-[11px] text-[#A1A1AA] font-medium">
-                    Available for 1-click checkout & exchanges
+                    Use it at checkout or for exchanges
                   </span>
                 </div>
               </div>
             </div>
 
-            {/* Governance & Autonomous Mandate Card */}
+            {/* Spending limits */}
             <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 space-y-4">
               <div className="flex items-center gap-2 border-b border-[#27272A] pb-3">
                 <Sliders className="w-4 h-4 text-blade-primary-accent" />
                 <h3 className="text-sm font-bold text-blade-text-primary uppercase tracking-wider">
-                  Recurring order spend caps
+                  Spending limits for scheduled payments
                 </h3>
               </div>
 
@@ -396,7 +396,7 @@ export default function ProfilePage() {
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="text-xs font-semibold text-blade-text-muted">
-                      Single Mandate Auto-Execution Cap
+                      Per-payment limit
                     </label>
                     <span className="text-xs font-mono font-bold text-blade-text-primary">
                       ₹{singleLimit.toLocaleString('en-IN')}
@@ -412,14 +412,14 @@ export default function ProfilePage() {
                     className="w-full h-1.5 bg-[#27272A] accent-[#0052FF] rounded-lg appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
                   />
                   <p className="text-[11px] text-blade-text-muted mt-1 leading-relaxed">
-                    Transactions exceeding ₹{singleLimit.toLocaleString('en-IN')} pause and trigger cryptographic Human-In-The-Loop (HITL) step-up approval.
+                    Any payment above ₹{singleLimit.toLocaleString('en-IN')} pauses until you approve it.
                   </p>
                 </div>
 
                 <div>
                   <div className="flex justify-between items-center mb-1">
                     <label className="text-xs font-semibold text-blade-text-muted">
-                      Daily Cumulative Spend Ceiling
+                      Daily spending limit
                     </label>
                     <span className="text-xs font-mono font-bold text-blade-text-primary">
                       ₹{dailyCap.toLocaleString('en-IN')}
@@ -435,13 +435,13 @@ export default function ProfilePage() {
                     className="w-full h-1.5 bg-[#27272A] accent-[#0052FF] rounded-lg appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
                   />
                   <p className="text-[11px] text-blade-text-muted mt-1 leading-relaxed">
-                    Maximum total spend across checkouts and negotiations in 24 hours.
+                    The most that can be spent in 24 hours across checkouts and negotiated deals.
                   </p>
                 </div>
 
                 <div className="pt-2 border-t border-[#27272A]">
                   <label className="block text-xs font-semibold text-blade-text-muted mb-1">
-                    Personal OpenRouter Cloud API Key
+                    Your own AI key (OpenRouter, optional)
                   </label>
                   <div className="relative">
                     <input
@@ -449,12 +449,12 @@ export default function ProfilePage() {
                       value={openRouterKey}
                       onChange={(e) => setOpenRouterKey(e.target.value)}
                       className="blade-input w-full pl-10 font-mono text-xs"
-                      placeholder={profile?.openrouter_api_key_configured ? '•••••••••••••••• (Configured)' : 'sk-or-v1-...'}
+                      placeholder={profile?.openrouter_api_key_configured ? '•••••••••••••••• (saved)' : 'sk-or-v1-...'}
                     />
                     <Key className="w-3.5 h-3.5 text-blade-text-muted absolute left-3 top-3 pointer-events-none" />
                   </div>
                   <p className="text-[11px] text-blade-text-muted mt-1">
-                    Scoped strictly to your identity. Never leaked across users or stored in cleartext logs.
+                    Only used for your account. Never shared with other users or written to logs.
                   </p>
                 </div>
               </div>
@@ -465,7 +465,7 @@ export default function ProfilePage() {
           <div className="flex items-center justify-between p-4 bg-[#141414] border border-[#27272A] rounded-xl">
             <div className="flex items-center gap-2 text-xs text-blade-text-muted">
               <ShieldCheck className="w-4 h-4 text-emerald-400" />
-              <span>Identity authenticated via Supabase JWT with Row-Level Security</span>
+              <span>Signed in securely. Only you can see your data.</span>
             </div>
 
             <button
@@ -474,7 +474,7 @@ export default function ProfilePage() {
               className="blade-btn-primary flex items-center gap-2 px-6 py-2.5 text-xs font-bold cursor-pointer disabled:opacity-50"
             >
               {isSaving ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Save className="w-3.5 h-3.5" />}
-              <span>{isSaving ? 'Persisting...' : 'Save Mandate'}</span>
+              <span>{isSaving ? 'Saving...' : 'Save Changes'}</span>
             </button>
           </div>
         </form>

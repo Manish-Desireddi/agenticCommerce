@@ -98,7 +98,7 @@ export default function ResolutionLoading() {
             <div className="flex items-center gap-2">
               <Receipt className="w-4 h-4 text-blade-primary-accent" />
               <h2 className="text-xs font-bold text-blade-high-contrast uppercase tracking-wider font-mono">
-                Resolution Ledger
+                Past Claims
               </h2>
             </div>
             <div className="skeleton-shimmer h-3 w-16 rounded" />

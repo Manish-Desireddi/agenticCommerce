@@ -88,7 +88,7 @@ function RefundOptionCard({
         disabled={isExecuting}
         className="w-full py-2 bg-[#1E1E1E] hover:bg-[#262626] border border-[#27272A] text-[#FAFAFA] rounded-[5px] text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
       >
-        Execute Return & Refund
+        Return & Get Refund
       </button>
     </div>
   );
@@ -114,15 +114,15 @@ function ReplacementOptionCard({
         <div className="w-7 h-7 rounded-md bg-[#0052FF] text-[#0052FF] flex items-center justify-center border border-blue-800">
           <RefreshCw className="w-4 h-4" />
         </div>
-        <h4 className="text-xs font-bold text-[#FAFAFA]">Free 1:1 Replacement</h4>
+        <h4 className="text-xs font-bold text-[#FAFAFA]">Free Replacement</h4>
         <div className="text-base font-black text-[#0052FF] font-mono">
-          ₹0.00 Fee
+          No fee
         </div>
         <p className="text-[10px] text-emerald-400 font-mono">
-          100% Free Replacement Dispatch
+          Replacement sent free
         </p>
         <p className="text-[10px] text-[#71717A]">
-          Immediate new unit dispatch with prepaid return label for defective unit.
+          A new one is sent right away, with a prepaid label to return the faulty one.
         </p>
       </div>
 
@@ -131,7 +131,7 @@ function ReplacementOptionCard({
         disabled={isExecuting}
         className="w-full py-2 bg-[#0052FF] hover:bg-[#0043D1] text-white rounded-[5px] text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
       >
-        Request 1:1 Replacement
+        Request Replacement
       </button>
     </div>
   );
@@ -154,7 +154,7 @@ function StoreCreditOptionCard({
   return (
     <div className="bg-[#141414] border-2 border-[#059669] hover:border-emerald-400 p-4 rounded-xl flex flex-col justify-between space-y-3 relative overflow-hidden transition-all">
       <div className="absolute top-2 right-2 bg-emerald-600 text-white text-[9px] font-mono px-1.5 py-0.5 rounded font-bold">
-        {bonusPct > 0 ? `+${bonusPct}% Bonus` : '100% Face Value (0% Restocking Fee)'}
+        {bonusPct > 0 ? `+${bonusPct}% Bonus` : 'Full value, no fee'}
       </div>
 
       <div className="space-y-1">
@@ -168,7 +168,7 @@ function StoreCreditOptionCard({
           ₹{formatINR(storeCredit.total_credit_inr)}
         </div>
         <p className="text-[10px] text-[#71717A]">
-          Instant digital voucher credited at 100% face value with zero restocking fees.
+          Added to your store credit straight away at full value, with no fees.
         </p>
       </div>
 
@@ -177,7 +177,7 @@ function StoreCreditOptionCard({
         disabled={isExecuting}
         className="w-full py-2 bg-emerald-600 hover:bg-emerald-500 text-white rounded-[5px] text-[11px] font-bold transition-colors disabled:opacity-50 cursor-pointer"
       >
-        Claim 100% Store Credit
+        Get Store Credit
       </button>
     </div>
   );
@@ -204,14 +204,14 @@ function UpsellOptionCard({
           <ArrowUpRight className="w-4 h-4" />
         </div>
         <h4 className="text-xs font-bold text-[#FAFAFA]">Trade-In Upgrade</h4>
-        <div className="text-[11px] font-bold text-[#A1A1AA] truncate" title={topOption?.title || 'Enterprise Upgrade Tier'}>
-          {topOption?.title || 'Enterprise AI Gateway'}
+        <div className="text-[11px] font-bold text-[#A1A1AA] truncate" title={topOption?.title || 'Upgrade'}>
+          {topOption?.title || 'Upgrade'}
         </div>
         <div className="text-xs font-mono text-[#0052FF] font-bold">
           Pay Difference: ₹{formatINR(topOption?.net_difference_inr || 100)}
         </div>
         <p className="text-[10px] text-[#71717A]">
-          100% value (₹{formatINR(evaluation.original_price_inr)}) applied towards upgrade.
+          Your item's full value (₹{formatINR(evaluation.original_price_inr)}) goes towards the upgrade.
         </p>
       </div>
 
@@ -248,32 +248,32 @@ function SettledReceiptCard({
           </div>
           <div>
             <h3 className="text-xs font-black uppercase tracking-wider text-[#FAFAFA] font-mono flex items-center gap-2">
-              Settled Resolution Receipt
+              Claim Receipt
             </h3>
             <span className="text-[10px] text-[#059669] font-mono font-bold">
-              Immutable Ledger Record Sealed
+              Recorded permanently
             </span>
           </div>
         </div>
         <div className="flex items-center gap-1.5 px-2.5 py-1 rounded bg-[#059669] border border-transparent text-[10px] font-mono text-white font-bold">
           <span className="w-1.5 h-1.5 rounded-full bg-[#FFFFFF] animate-pulse" />
-          VERIFIED SEAL
+          CONFIRMED
         </div>
       </div>
 
       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 text-xs font-mono">
         <div className="p-2.5 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
-          <span className="text-[10px] text-[#71717A] block mb-0.5">ACTION EXECUTED</span>
+          <span className="text-[10px] text-[#71717A] block mb-0.5">WHAT HAPPENED</span>
           <span className="text-white font-bold text-xs">{actionExecuted}</span>
         </div>
         <div className="p-2.5 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
-          <span className="text-[10px] text-[#71717A] block mb-0.5">SETTLED VALUE</span>
+          <span className="text-[10px] text-[#71717A] block mb-0.5">AMOUNT</span>
           <span className="text-emerald-400 font-bold text-xs">
             {amountInr !== undefined ? `₹${formatINR(amountInr)}` : 'N/A'}
           </span>
         </div>
         <div className="p-2.5 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
-          <span className="text-[10px] text-[#71717A] block mb-0.5">AUDIT REFERENCE</span>
+          <span className="text-[10px] text-[#71717A] block mb-0.5">REFERENCE</span>
           <span className="text-[#0052FF] font-bold text-xs truncate block" title={auditId}>
             {auditId}
           </span>
@@ -308,7 +308,7 @@ function RubricPillarsGrid({
     const actionExecuted =
       executionResult?.action_executed || evaluation?.settled_action || 'SETTLED';
     const auditId =
-      executionResult?.audit_id || evaluation?.settled_audit_id || 'AUD_LOCKED_LEDGER';
+      executionResult?.audit_id || evaluation?.settled_audit_id || 'Recorded';
     const amountInr =
       executionResult?.financial_amount_inr ||
       executionResult?.details?.refund_amount_inr ||
@@ -339,7 +339,7 @@ function RubricPillarsGrid({
   return (
     <div className="space-y-3">
       <h3 className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider font-mono">
-        Available Resolution Pathways
+        Your Options
       </h3>
 
       <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
@@ -387,7 +387,7 @@ function ExecutionResultDetails({ details }: { details: any }) {
           isOpen={isSettlementOpen}
           onClose={() => setIsSettlementOpen(false)}
           productId={exchangeItem?.id || 'prod_upgrade'}
-          productTitle={exchangeItem?.title || 'Exchange Upgrade Tier'}
+          productTitle={exchangeItem?.title || 'Exchange upgrade'}
           amountInr={netPayable}
           onSuccess={async () => {
             setIsSettlementOpen(false);
@@ -419,10 +419,10 @@ export function DecisionBanner({
   const rejectionText =
     evaluation.rejection_reason ||
     evaluation.reasoning_summary ||
-    'Claim falls outside merchant policy parameters.';
+    'This claim is outside the return rules.';
 
   const displayText = isRejected
-    ? `Your claim for ${evaluation.product_title || 'this item'} could not be approved automatically: ${rejectionText}`
+    ? `Your claim for ${evaluation.product_title || 'this item'} could not be approved: ${rejectionText}`
     : evaluation.empathic_response || evaluation.reasoning_summary;
 
   const confScore = evaluation.matched_policy?.confidence_score;
@@ -430,7 +430,7 @@ export function DecisionBanner({
     ? (confScore > 1 ? confScore : confScore * 100).toFixed(1)
     : '92.0';
 
-  const citationText = evaluation.matched_policy?.citation || evaluation.matched_policy?.rule_summary || 'Claim assessed against verified merchant warranty and return policy.';
+  const citationText = evaluation.matched_policy?.citation || evaluation.matched_policy?.rule_summary || 'Checked against the store return and warranty policy.';
 
   if (variant === 'compact') {
     return (
@@ -439,17 +439,17 @@ export function DecisionBanner({
           <div className="flex items-center gap-2">
             {theme.icon}
             <span className="text-xs font-bold uppercase tracking-wider font-mono">
-              Agent Decision: {isRejected ? 'REJECTED' : evaluation.decision}
+              Decision: {isRejected ? 'Not approved' : ({APPROVED:'Approved',CONDITIONAL_OFFER:'Offer available',SETTLED:'Settled'} as Record<string,string>)[evaluation.decision] || evaluation.decision}
             </span>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA] font-bold">
-            Confidence: {confDisplay}%
+            Match: {confDisplay}%
           </span>
         </div>
         <p className="text-xs text-[#FAFAFA] leading-relaxed font-sans">{displayText}</p>
         {citationText && (
           <p className="text-[11px] text-[#A1A1AA] font-mono border-t border-[#27272A] pt-2 line-clamp-2">
-            Policy Citation: &quot;{citationText}&quot;
+            Rule: &quot;{citationText}&quot;
           </p>
         )}
       </div>
@@ -464,15 +464,15 @@ export function DecisionBanner({
         <div className="space-y-1">
           <div className="flex items-center gap-2 flex-wrap">
             <span className="text-xs font-black uppercase tracking-wider font-mono">
-              Agent Decision: {isRejected ? 'REJECTED' : evaluation.decision}
+              Decision: {isRejected ? 'Not approved' : ({APPROVED:'Approved',CONDITIONAL_OFFER:'Offer available',SETTLED:'Settled'} as Record<string,string>)[evaluation.decision] || evaluation.decision}
             </span>
             <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA] font-bold">
-              Confidence: {confDisplay}%
+              Match: {confDisplay}%
             </span>
             {evaluation.grace_waiver_applied && (
               <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#059669] border border-transparent text-white font-bold flex items-center gap-1">
                 <CheckCircle2 className="w-3 h-3 text-white" />
-                Discretionary Grace Waiver Granted
+                Grace period applied
               </span>
             )}
           </div>
@@ -484,14 +484,14 @@ export function DecisionBanner({
       <div className="bg-[#141414] border border-[#27272A] p-4 rounded-xl space-y-2">
         <div className="flex items-center justify-between">
           <span className="text-[11px] font-mono font-bold text-[#0052FF] uppercase tracking-wider">
-            Policy Grounding Citation
+            Rule Applied
           </span>
           <span className="text-[10px] font-mono text-[#71717A]">
-            ID: {evaluation.matched_policy?.id || 'pol_ret_002'}
+            Rule: {evaluation.matched_policy?.id || 'pol_ret_002'}
           </span>
         </div>
         <h3 className="text-xs font-bold text-[#FAFAFA]">
-          {evaluation.matched_policy?.title || 'Merchant Policy Grounding'}
+          {evaluation.matched_policy?.title || 'Return rule'}
         </h3>
         <p className="text-[11px] text-[#A1A1AA] bg-[#1E1E1E] p-2.5 rounded border border-[#27272A] leading-relaxed font-mono">
           &quot;{citationText}&quot;

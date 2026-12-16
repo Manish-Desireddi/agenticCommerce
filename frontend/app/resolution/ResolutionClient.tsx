@@ -149,23 +149,23 @@ function ResolutionLifecyclePanel({
         hour: '2-digit',
         minute: '2-digit',
       })
-    : 'Calculating delivery timestamp...';
+    : 'Working out delivery date...';
 
   const getActiveStatutoryWindow = (days: number) => {
     if (isDairy) {
       if (days <= 1) {
         return {
-          zoneName: 'Day 1: 24h Freshness Gate',
+          zoneName: 'First 24 hours: Freshness guarantee',
           ruleCode: '24h Freshness Window',
-          ruleSummary: '100% Instant Refund / 1:1 Fresh Replacement (0% Restocking Fee)',
+          ruleSummary: 'Full refund or a fresh replacement, no fee',
           badgeColor: 'border-transparent bg-[#059669] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else {
         return {
-          zoneName: 'Day 2+: Freshness Window Expired',
+          zoneName: 'Day 2 onwards: Freshness window ended',
           ruleCode: 'Freshness Window Expired',
-          ruleSummary: 'Statutory Freshness Window Expired (>24h). Food Safety Prohibits Returns (₹0 Refund)',
+          ruleSummary: 'The 24-hour window has passed. Food cannot be returned for safety reasons (₹0)',
           badgeColor: 'border-transparent bg-[#DC2626] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
@@ -173,17 +173,17 @@ function ResolutionLifecyclePanel({
     } else if (isApparel) {
       if (days <= 14) {
         return {
-          zoneName: 'Day 1-14: Statutory Apparel Exchange / Return Window',
+          zoneName: 'Days 1-14: Exchange or return window',
           ruleCode: '14-Day Return Window',
-          ruleSummary: '100% Exchange or Full Store Credit / Refund if Unworn / Defective',
+          ruleSummary: 'Free exchange or full store credit if unworn or defective',
           badgeColor: 'border-transparent bg-[#059669] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else {
         return {
-          zoneName: 'Day 15+: Statutory Window Expired',
+          zoneName: 'Day 15 onwards: Return window ended',
           ruleCode: 'Return Window Expired',
-          ruleSummary: 'Statutory Apparel Window Expired (>14d). Claim Ineligible (₹0 Refund)',
+          ruleSummary: 'The 14-day return window has passed. No refund available (₹0)',
           badgeColor: 'border-transparent bg-[#DC2626] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
@@ -191,41 +191,41 @@ function ResolutionLifecyclePanel({
     } else {
       if (days <= 1) {
         return {
-          zoneName: 'Day 1: 24h Freshness Gate',
+          zoneName: 'First 24 hours: Freshness guarantee',
           ruleCode: '24h Freshness Window',
-          ruleSummary: '100% Instant Refund / 1:1 Fresh Replacement (0% Restocking Fee)',
+          ruleSummary: 'Full refund or a fresh replacement, no fee',
           badgeColor: 'border-transparent bg-[#059669] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else if (days <= 7) {
         return {
-          zoneName: 'Day 5: 7d Replacement Window',
+          zoneName: 'Days 2-7: Replacement window',
           ruleCode: '7-Day Replacement Window',
-          ruleSummary: '7-Day Technical Replacement / Full 100% Store Credit (0% Restocking Fee)',
+          ruleSummary: 'Free replacement or full store credit, no fee',
           badgeColor: 'border-transparent bg-[#0052FF] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else if (days <= 10) {
         return {
-          zoneName: 'Day 9: Borderline Discretionary Grace Window',
+          zoneName: 'Days 8-10: Grace period',
           ruleCode: '30-Day Trade-In Window',
-          ruleSummary: 'Discretionary Grace Waiver for Gold Members: 100% Replacement / Store Credit',
+          ruleSummary: 'Gold members get a free replacement or full store credit',
           badgeColor: 'border-transparent bg-[#059669] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else if (days <= 30) {
         return {
-          zoneName: 'Day 15: 30d Depreciated / Trade-In Corridor',
+          zoneName: 'Days 11-30: Trade-in window',
           ruleCode: '30-Day Trade-In Window',
-          ruleSummary: '100% Face Value Store Credit or 85% Cash Refund (15% Open-Box Restocking Fee)',
+          ruleSummary: 'Full store credit, or an 85% refund (15% fee for opened items)',
           badgeColor: 'border-transparent bg-[#D97706] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
       } else {
         return {
-          zoneName: 'Day 45: 365d OEM Warranty RMA',
-          ruleCode: '365-Day OEM Warranty',
-          ruleSummary: 'Manufacturer Warranty Service / RMA Repair Only (₹0 Cash Refund)',
+          zoneName: 'Day 31 onwards: Manufacturer warranty',
+          ruleCode: '365-Day Manufacturer Warranty',
+          ruleSummary: 'Repair or replacement by the manufacturer only (no cash refund)',
           badgeColor: 'border-transparent bg-[#0035A8] text-white font-bold',
           dotColor: 'bg-[#FFFFFF]',
         };
@@ -244,16 +244,16 @@ function ResolutionLifecyclePanel({
           </div>
           <div>
             <h3 className="text-xs font-bold font-mono tracking-wide uppercase text-[#FAFAFA]">
-              Delivery Timeline &amp; Return Eligibility Preview
+              When can I return this?
             </h3>
             <p className="text-[11px] text-[#71717A] font-sans">
-              Track return eligibility from delivery date or scrub days to preview policy windows.
+              See which return options apply, based on how long ago it was delivered. Drag the slider to try other dates.
             </p>
           </div>
         </div>
         <div className="flex items-center gap-2">
           <span className="px-2.5 py-1 rounded-[5px] text-[11px] font-mono font-bold bg-[#059669] text-white border border-transparent">
-            Authoritative Ledger
+            From your order history
           </span>
         </div>
       </div>
@@ -263,19 +263,19 @@ function ResolutionLifecyclePanel({
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
           <div className="flex items-center gap-2">
             <label htmlFor="daysElapsedRange" className="text-xs font-mono font-bold text-[#A1A1AA]">
-              Simulate Days Elapsed:
+              Days since delivery:
             </label>
             <span className="text-[11px] font-mono px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#0052FF] font-semibold">
               {daysSinceDelivery} day{daysSinceDelivery === 1 ? '' : 's'}
             </span>
           </div>
           <div className="flex items-center gap-1.5 flex-wrap">
-            <span className="text-[10px] font-mono text-[#71717A] uppercase">Quick Presets:</span>
+            <span className="text-[10px] font-mono text-[#71717A] uppercase">Jump to:</span>
             {[
-              { label: 'Day 1', days: 1, desc: 'Freshness / DOA' },
+              { label: 'Day 1', days: 1, desc: 'Fresh or faulty on arrival' },
               { label: 'Day 5', days: 5, desc: 'Replacement' },
-              { label: 'Day 15', days: 15, desc: 'Trade-In / Credit' },
-              { label: 'Day 45', days: 45, desc: 'OEM Warranty' },
+              { label: 'Day 15', days: 15, desc: 'Trade-in or credit' },
+              { label: 'Day 45', days: 45, desc: 'Manufacturer warranty' },
             ].map((preset) => {
               const isActive = daysSinceDelivery === preset.days;
               return (
@@ -316,10 +316,10 @@ function ResolutionLifecyclePanel({
             className="w-full h-1.5 bg-[#27272A] accent-[#0052FF] rounded-lg appearance-none cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#0052FF]"
           />
           <div className="flex justify-between text-[11px] font-mono tabular-nums text-[#71717A]">
-            <span className="whitespace-nowrap">Day 0<span className="hidden sm:inline"> (Delivery Date)</span></span>
-            <span className="whitespace-nowrap">Day 15<span className="hidden sm:inline"> (Borderline)</span></span>
-            <span className="whitespace-nowrap">Day 30<span className="hidden sm:inline"> (Trade-In Cutoff)</span></span>
-            <span className="whitespace-nowrap">Day 60<span className="hidden sm:inline"> (RMA Only)</span></span>
+            <span className="whitespace-nowrap">Day 0<span className="hidden sm:inline"> (delivered)</span></span>
+            <span className="whitespace-nowrap">Day 15<span className="hidden sm:inline"> (grace ends)</span></span>
+            <span className="whitespace-nowrap">Day 30<span className="hidden sm:inline"> (trade-in ends)</span></span>
+            <span className="whitespace-nowrap">Day 60<span className="hidden sm:inline"> (warranty only)</span></span>
           </div>
         </div>
       </div>
@@ -328,9 +328,9 @@ function ResolutionLifecyclePanel({
       <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 p-3 rounded-lg bg-[#0A0A0A] border border-[#27272A]">
         <div className="flex items-center gap-2 text-xs font-mono">
           <Clock className="w-4 h-4 text-[#0052FF] shrink-0" />
-          <span className="text-[#71717A]">Delivery Timeline:</span>
+          <span className="text-[#71717A]">Delivered:</span>
           <span className="text-[#FAFAFA] font-semibold">{formattedDeliveryDate}</span>
-          <span className="text-[11px] text-[#71717A]">({daysSinceDelivery}d elapsed)</span>
+          <span className="text-[11px] text-[#71717A]">({daysSinceDelivery} days ago)</span>
         </div>
         <div className={`px-2.5 py-1 rounded border text-xs font-mono font-semibold flex items-center gap-2 ${activeWindow.badgeColor}`}>
           <span className={`w-2 h-2 rounded-full ${activeWindow.dotColor}`} />
@@ -353,8 +353,8 @@ function ResolutionLifecyclePanel({
             )}
             <span className="font-medium">
               {daysSinceDelivery <= 1
-                ? '24-Hour Perishable Freshness Guarantee: 100% Instant Wallet Credit / Bank Refund with zero physical return required.'
-                : 'Perishable food window expired (>24 hours post-delivery). Food safety regulations strictly prohibit returns (₹0.00 Refund).'}
+                ? '24-hour freshness guarantee: full refund or store credit, no need to send the item back.'
+                : 'The 24-hour window for fresh food has passed. Food cannot be returned for safety reasons (₹0 refund).'}
             </span>
           </div>
         </div>
@@ -374,8 +374,8 @@ function ResolutionLifecyclePanel({
             )}
             <span className="font-medium">
               {daysSinceDelivery <= 14
-                ? '14-Day Statutory Apparel Guarantee: 100% Exchange or Store Credit for fit issues / defects. Items must have tags intact.'
-                : '14-Day statutory return window expired. Items past 14 days or with tags removed cannot be returned (₹0.00 Refund).'}
+                ? '14-day clothing guarantee: free exchange or store credit for fit issues or defects. Tags must still be attached.'
+                : 'The 14-day return window has passed. Items past 14 days or with tags removed cannot be returned (₹0 refund).'}
             </span>
           </div>
         </div>
@@ -384,7 +384,7 @@ function ResolutionLifecyclePanel({
       {/* Dynamic Color-Coded Timeline Bar */}
       <div className="space-y-2">
         <div className="flex items-center justify-between text-[11px] font-mono">
-          <span className="text-[#71717A] uppercase tracking-wider">Statutory Corridors:</span>
+          <span className="text-[#71717A] uppercase tracking-wider">Active rule:</span>
           <span className="text-[#A1A1AA] text-[10px] truncate max-w-xs sm:max-w-md">{activeWindow.ruleSummary}</span>
         </div>
         {isDairy ? (
@@ -392,12 +392,12 @@ function ResolutionLifecyclePanel({
             <div
               className={`h-full bg-[#059669] transition-opacity ${daysSinceDelivery <= 1 ? 'opacity-100 ring-1 ring-emerald-300' : 'opacity-40'}`}
               style={{ width: '20%' }}
-              title="Zone 1: 24h Freshness Gate (100% Instant Refund)"
+              title="First 24 hours: full refund"
             />
             <div
               className={`h-full bg-[#DC2626] transition-opacity ${daysSinceDelivery > 1 ? 'opacity-100 ring-1 ring-rose-300' : 'opacity-40'}`}
               style={{ width: '80%' }}
-              title="Zone 2: Expired Food Safety Corridor (₹0.00 Refund)"
+              title="After 24 hours: no returns"
             />
           </div>
         ) : isApparel ? (
@@ -405,12 +405,12 @@ function ResolutionLifecyclePanel({
             <div
               className={`h-full bg-[#059669] transition-opacity ${daysSinceDelivery <= 14 ? 'opacity-100 ring-1 ring-emerald-300' : 'opacity-40'}`}
               style={{ width: '45%' }}
-              title="Zone 1: Day 1-14 Statutory Exchange & Store Credit (100%)"
+              title="Days 1-14: free exchange or store credit"
             />
             <div
               className={`h-full bg-[#DC2626] transition-opacity ${daysSinceDelivery > 14 ? 'opacity-100 ring-1 ring-rose-300' : 'opacity-40'}`}
               style={{ width: '55%' }}
-              title="Zone 2: Day 15+ Expired Corridor (₹0.00 Refund)"
+              title="Day 15 onwards: no returns"
             />
           </div>
         ) : (
@@ -418,42 +418,42 @@ function ResolutionLifecyclePanel({
             <div
               className={`h-full bg-[#059669] transition-opacity ${daysSinceDelivery <= 1 ? 'opacity-100 ring-1 ring-emerald-300' : 'opacity-40'}`}
               style={{ width: '15%' }}
-              title="Zone 1: Day 1: 24h Freshness / DOA Gate"
+              title="Day 1: fresh or faulty on arrival"
             />
             <div
               className={`h-full bg-[#0052FF] transition-opacity ${daysSinceDelivery > 1 && daysSinceDelivery <= 7 ? 'opacity-100 ring-1 ring-blue-300' : 'opacity-40'}`}
               style={{ width: '25%' }}
-              title="Zone 2: Day 5: 7d Replacement Window"
+              title="Days 2-7: replacement"
             />
             <div
               className={`h-full bg-[#D97706] transition-opacity ${daysSinceDelivery > 7 && daysSinceDelivery <= 30 ? 'opacity-100 ring-1 ring-amber-300' : 'opacity-40'}`}
               style={{ width: '30%' }}
-              title="Zone 3: Day 15: 30d Depreciated / Trade-In Corridor"
+              title="Days 8-30: trade-in"
             />
             <div
               className={`h-full bg-[#0035A8] transition-opacity ${daysSinceDelivery > 30 ? 'opacity-100 ring-1 ring-blue-300' : 'opacity-40'}`}
               style={{ width: '30%' }}
-              title="Zone 4: Day 45: 365d OEM Warranty RMA"
+              title="Day 31-365: manufacturer warranty"
             />
           </div>
         )}
         <div className={`grid ${isDairy ? 'grid-cols-2' : isApparel ? 'grid-cols-2' : 'grid-cols-2 sm:grid-cols-4'} gap-2 pt-1 text-[10px] font-mono w-full`}>
           {isDairy ? (
             <>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="0-24h: 100% Freshness Gate">0-24h: 100% Freshness</span>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#DC2626] text-rose-400 truncate whitespace-nowrap" title=">24h: Expired (₹0 Refund)">&gt;24h: Expired (₹0)</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="First 24 hours: full refund">First 24h: full refund</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#DC2626] text-rose-400 truncate whitespace-nowrap" title="After 24 hours: no returns">After 24h: no returns</span>
             </>
           ) : isApparel ? (
             <>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="1-14d: 100% Exchange / Credit">1-14d: 100% Exchange</span>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#DC2626] text-rose-400 truncate whitespace-nowrap" title=">14d: Expired (₹0 Refund)">&gt;14d: Expired (₹0)</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="Days 1-14: free exchange or credit">Days 1-14: exchange</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#DC2626] text-rose-400 truncate whitespace-nowrap" title="After 14 days: no returns">After 14 days: none</span>
             </>
           ) : (
             <>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="0-1d: DOA Gate">0-1d: DOA</span>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#0052FF] text-blue-400 truncate whitespace-nowrap" title="2-7d: Replacement">2-7d: Replacement</span>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#D97706] text-amber-400 truncate whitespace-nowrap" title="8-30d: Trade-In">8-30d: Trade-In</span>
-              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#0035A8] text-[#0052FF] truncate whitespace-nowrap" title="31-365d: OEM RMA">31-365d: OEM RMA</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#059669] text-emerald-400 truncate whitespace-nowrap" title="Day 1: fresh or faulty on arrival">Day 1: faulty</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#0052FF] text-blue-400 truncate whitespace-nowrap" title="Days 2-7: replacement">Days 2-7: replace</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#D97706] text-amber-400 truncate whitespace-nowrap" title="Days 8-30: trade-in">Days 8-30: trade-in</span>
+              <span className="px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#0035A8] text-[#0052FF] truncate whitespace-nowrap" title="Day 31-365: manufacturer warranty">Day 31+: warranty</span>
             </>
           )}
         </div>
@@ -493,16 +493,16 @@ function OrderLookupPanel({
     <div className="space-y-4">
       <div className="space-y-1.5">
         <label className="text-xs font-bold text-[#71717A] block font-mono">
-          Select Order to Return or Claim:
+          Choose an order:
         </label>
         {isLoadingOrders ? (
           <div className="skeleton-shimmer h-9 w-full rounded-[5px]" />
         ) : purchasedOrders.length > 0 ? (
           <DarkSelect
-            ariaLabel="Select Order to Return or Claim"
+            ariaLabel="Choose an order"
             value={selectedOrderRef || ''}
             onChange={(val) => onSelectOrder(val)}
-            placeholder="Select settled order..."
+            placeholder="Choose an order..."
             options={purchasedOrders.map((o) => {
               const rawOid = o.order_id || o.id || o.audit_id;
               const displayOid = formatOrderDisplayId(rawOid);
@@ -512,13 +512,13 @@ function OrderLookupPanel({
               const settledAction = o.settled_action || (o.resolution_status ? String(o.resolution_status).replace('RESOLVED_', '') : 'SETTLED');
               return {
                 value: rawOid,
-                label: `${displayOid} • ₹${formatINR(amt)} (${title})${isSettled ? ` [SETTLED — ${settledAction}]` : ''}`,
+                label: `${displayOid} • ₹${formatINR(amt)} (${title})${isSettled ? ` [Resolved: ${settledAction}]` : ''}`,
               };
             })}
           />
         ) : (
           <div className="p-2.5 rounded-[5px] bg-[#1E1E1E] border border-[#27272A] text-[11px] font-mono text-[#71717A]">
-            No live settled orders found in ledger yet. Submit a purchase on the main store to test live order resolution.
+            You have no delivered orders yet. Place an order from the store first.
           </div>
         )}
       </div>
@@ -526,13 +526,13 @@ function OrderLookupPanel({
       {orderItems.length > 1 && (
         <div className="space-y-1.5">
           <label className="text-xs font-bold text-[#71717A] block font-mono">
-            Select Order Item:
+            Choose an item:
           </label>
           {isLoadingItems ? (
             <div className="skeleton-shimmer h-9 w-full rounded-[5px]" />
           ) : (
             <DarkSelect
-              ariaLabel="Select Order Item"
+              ariaLabel="Choose an item"
               value={productId}
               onChange={(val) => setProductId(val)}
               placeholder="Select item..."
@@ -554,7 +554,7 @@ function OrderLookupPanel({
         <span className="font-mono font-bold text-white bg-[#059669] border border-transparent px-2 py-0.5 rounded text-[11px]">
           {deliveryStatus && deliveryStatus !== 'DELIVERED'
             ? `${deliveryStatus.replace(/_/g, ' ')} • claims open once delivered`
-            : `Delivered ${daysSinceDelivery} day(s) ago • Verified from Order Ledger`}
+            : `Delivered ${daysSinceDelivery} day(s) ago • from your order history`}
         </span>
       </div>
     </div>
@@ -586,10 +586,10 @@ function ClaimSubmissionForm({
   const isApparel = pId.includes('app') || pId.includes('jean') || pId.includes('cloth') || pName.includes('jean') || pName.includes('shirt') || pName.includes('apparel') || pName.includes('denim');
 
   const placeholderText = isDairy
-    ? "Describe perishable issue (e.g., 'Package seal leaked or item arrived spoiled')..."
+    ? "Describe the problem (e.g., 'The seal was broken or it arrived spoiled')..."
     : isApparel
-    ? "Describe apparel issue (e.g., 'Size exchange or seam stitching issue')..."
-    : "Describe hardware issue (e.g., 'Item not powering on or hardware defect out of box')...";
+    ? "Describe the problem (e.g., 'Wrong size or the stitching came apart')..."
+    : "Describe the problem (e.g., 'It will not turn on')...";
 
   const presets = isDairy
     ? [
@@ -600,13 +600,13 @@ function ClaimSubmissionForm({
     : isApparel
     ? [
         "Size exchange or seam stitching issue",
-        "Fabric tear near pocket zipper",
-        "Incorrect sizing delivered, fits too loose"
+        "Fabric torn near the pocket zip",
+        "Wrong size delivered, fits too loose"
       ]
     : [
         "Item not powering on or hardware defect out of box",
-        "Display output artifacting / flicker",
-        "Hardware fails to power on"
+        "Screen flickers or shows lines",
+        "Stopped working after a few days"
       ];
 
   return (
@@ -617,7 +617,7 @@ function ClaimSubmissionForm({
             Reason for Return or Claim <span className="text-rose-400 font-bold">*</span>
           </label>
           {claimReasonError && (
-            <span className="text-[10px] text-rose-400 font-bold font-mono">Mandatory</span>
+            <span className="text-[10px] text-rose-400 font-bold font-mono">Required</span>
           )}
         </div>
         <textarea
@@ -669,12 +669,12 @@ function ClaimSubmissionForm({
         {isEvaluating ? (
           <>
             <RefreshCw className="w-4 h-4 animate-spin" />
-            <span>Checking Policy &amp; Coverage...</span>
+            <span>Checking the return rules...</span>
           </>
         ) : (
           <>
             <ShieldAlert className="w-4 h-4" />
-            <span>Check Return &amp; Refund Eligibility</span>
+            <span>Check what I can get</span>
           </>
         )}
       </button>
@@ -740,15 +740,15 @@ function ResolutionResultView({
             </div>
             <div>
               <h3 className="text-xs font-bold font-mono uppercase tracking-wide text-[#FAFAFA]">
-                Statutory Return &amp; Warranty Policy Corridors
+                Return &amp; Warranty Rules
               </h3>
               <p className="text-[11px] text-[#71717A]">
-                Authoritative multi-category claim corridors and dispute adjudication parameters.
+                What you can get, depending on how long ago the item was delivered.
               </p>
             </div>
           </div>
           <span className="text-[10px] font-mono px-2 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-emerald-400 font-semibold">
-            11 Active Rules
+            11 rules
           </span>
         </div>
 
@@ -756,56 +756,56 @@ function ResolutionResultView({
           {/* Corridor 1: 24h Freshness & DOA Gate */}
           <div className="p-3.5 rounded-lg bg-[#0A0A0A] border border-[#27272A] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono font-bold text-emerald-400">Day 0–1 (24h Gate)</span>
+              <span className="text-[11px] font-mono font-bold text-emerald-400">Day 0-1</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                24h Freshness Window
+                First 24 hours
               </span>
             </div>
-            <h4 className="text-xs font-bold text-[#FAFAFA]">Freshness &amp; DOA Guarantee</h4>
+            <h4 className="text-xs font-bold text-[#FAFAFA]">Fresh &amp; Faulty-on-Arrival Guarantee</h4>
             <p className="text-[11px] text-[#71717A] leading-relaxed">
-              100% Instant Refund or 1:1 Fresh Replacement with 0% restocking fee. Zero return shipping friction for perishable dairy/food or dead-on-arrival electronics.
+              Full refund or a fresh replacement, with no fee. Covers spoiled food and electronics that are faulty on arrival, with no need to ship the item back.
             </p>
           </div>
 
           {/* Corridor 2: 7d Technical Replacement */}
           <div className="p-3.5 rounded-lg bg-[#0A0A0A] border border-[#27272A] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono font-bold text-[#0052FF]">Day 2–7 Replacement</span>
+              <span className="text-[11px] font-mono font-bold text-[#0052FF]">Days 2-7</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                7-Day Replacement Window
+                Replacement
               </span>
             </div>
-            <h4 className="text-xs font-bold text-[#FAFAFA]">Technical Replacement Window</h4>
+            <h4 className="text-xs font-bold text-[#FAFAFA]">Free Replacement</h4>
             <p className="text-[11px] text-[#71717A] leading-relaxed">
-              1:1 hardware replacement or 100% store credit for verified manufacturing faults, hardware defects, and dead components with zero depreciation.
+              A free replacement or full store credit for manufacturing faults and defects.
             </p>
           </div>
 
           {/* Corridor 3: 14d Return & Exchange */}
           <div className="p-3.5 rounded-lg bg-[#0A0A0A] border border-[#27272A] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono font-bold text-amber-400">Day 8–30 Trade-In</span>
+              <span className="text-[11px] font-mono font-bold text-amber-400">Days 8-30</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                30-Day Trade-In Window
+                Trade-in
               </span>
             </div>
-            <h4 className="text-xs font-bold text-[#FAFAFA]">Trade-In &amp; Depreciated Return</h4>
+            <h4 className="text-xs font-bold text-[#FAFAFA]">Trade-In &amp; Used Return</h4>
             <p className="text-[11px] text-[#71717A] leading-relaxed">
-              100% Face Value Store Credit or 85% Cash Refund (15% restocking fee for opened packaging). Optional upgrade exchange for catalog flagships.
+              Full store credit, or an 85% cash refund (15% fee if opened). You can also trade up to a better model.
             </p>
           </div>
 
           {/* Corridor 4: 30d Coverage Window RMA */}
           <div className="p-3.5 rounded-lg bg-[#0A0A0A] border border-[#27272A] space-y-2">
             <div className="flex items-center justify-between">
-              <span className="text-[11px] font-mono font-bold text-[#0052FF]">Day 31–365 RMA</span>
+              <span className="text-[11px] font-mono font-bold text-[#0052FF]">Day 31-365</span>
               <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[#1E1E1E] border border-[#27272A] text-[#FAFAFA]">
-                365-Day OEM Warranty
+                Warranty
               </span>
             </div>
-            <h4 className="text-xs font-bold text-[#FAFAFA]">OEM Manufacturer Warranty</h4>
+            <h4 className="text-xs font-bold text-[#FAFAFA]">Manufacturer Warranty</h4>
             <p className="text-[11px] text-[#71717A] leading-relaxed">
-              Authorized manufacturer service center repair and component replacement. ₹0 cash refund; RMA replacement dispatched upon depot diagnostic verification.
+              Repair or part replacement at an authorised service centre. No cash refund; a replacement is sent once the fault is confirmed.
             </p>
           </div>
         </div>
@@ -814,7 +814,7 @@ function ResolutionResultView({
       <div className="p-3 rounded-lg bg-[#0A0A0A] border border-[#27272A] flex items-center gap-3 text-xs text-[#A1A1AA]">
         <Info className="w-4 h-4 text-[#0052FF] shrink-0" />
         <span className="text-[11px] text-[#71717A]">
-          Select an order on the left and submit an issue to run automated real-time policy adjudication against your purchase ledger.
+          Choose an order on the left and describe the problem. We check it against the return rules straight away.
         </span>
       </div>
       </div>
@@ -1076,7 +1076,7 @@ export function ResolutionClient() {
 
   const handleEvaluateClaim = async () => {
     if (!claimReason || !claimReason.trim()) {
-      setClaimReasonError('Customer Issue / Reason is strictly mandatory before evaluating claim.');
+      setClaimReasonError('Please describe the problem before checking.');
       return;
     }
     setClaimReasonError(null);
@@ -1097,14 +1097,14 @@ export function ResolutionClient() {
 
       if (res.ok && res.data) {
         setEvaluation(res.data);
-        toast.success('Claim evaluated against merchant policy rules.');
+        toast.success('Checked against the return rules.');
       } else {
-        toast.error(`Claim evaluation failed: ${res.detail || 'Please verify backend availability.'}`);
+        toast.error(`Could not check your claim: ${res.detail || 'please try again in a moment.'}`);
       }
     } catch (e: any) {
       console.error('Claim evaluation exception:', e);
       captureException(e, { source: 'ResolutionClient.handleEvaluateClaim', orderId, productId });
-      toast.error(`Evaluation error: ${e.message}`);
+      toast.error(`Something went wrong: ${e.message}`);
     } finally {
       setIsEvaluating(false);
     }
@@ -1125,19 +1125,19 @@ export function ResolutionClient() {
 
       if (res.ok) {
         setExecutionResult(res.data);
-        toast.success(`Resolution action ${actionType} executed successfully!`);
+        toast.success(`Done. Your request has been processed.`);
         if (typeof window !== 'undefined') {
           window.dispatchEvent(new CustomEvent('agentic:audit_updated'));
           window.dispatchEvent(new CustomEvent('agentic:orders_updated'));
         }
         fetchPurchasedOrdersAndAudit();
       } else {
-        toast.error(`Action execution failed: ${res.detail || 'Please verify backend connectivity.'}`);
+        toast.error(`Could not complete that: ${res.detail || 'please try again in a moment.'}`);
       }
     } catch (e: any) {
       console.error('Execution exception:', e);
       captureException(e, { source: 'ResolutionClient.handleExecuteAction', actionType, orderId });
-      toast.error(`Action error: ${e.message}`);
+      toast.error(`Something went wrong: ${e.message}`);
     } finally {
       setIsExecuting(false);
     }
@@ -1159,14 +1159,14 @@ export function ResolutionClient() {
     <div className="min-h-screen bg-[#0A0A0A] text-[#FAFAFA] flex flex-col font-sans selection:bg-[#0052FF] selection:text-white">
       <div className="flex-1 w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-6 space-y-6">
         <main className="flex-1 flex flex-col gap-6 w-full max-w-full overflow-hidden transition-all duration-300">
-          <BreadcrumbNav items={[{ label: 'Post-Purchase Resolution' }]} />
+          <BreadcrumbNav items={[{ label: 'Returns' }]} />
           <PageBanner
             title="Returns, Refunds &amp; Warranty Desk"
             description="Select a delivered order and describe the issue to check return or refund eligibility."
-            badgeText="Automated Return &amp; Claim Center"
+            badgeText="Returns Help"
             BadgeIcon={ShieldAlert}
-            statsLabel="Statutory Policies:"
-            statsValue="11 Active Rules"
+            statsLabel="Return rules:"
+            statsValue="11 rules"
           />
 
           {isLoadingOrders ? (
@@ -1182,7 +1182,7 @@ export function ResolutionClient() {
               <div className="max-w-md space-y-1.5">
                 <h3 className="text-base font-bold text-[#FAFAFA]">No delivered orders found</h3>
                 <p className="text-xs text-[#71717A] leading-relaxed">
-                  No delivered orders found to file a return or claim. Place an order from the catalog first; returns, replacements and warranty claims are available once it is delivered.
+                  Place an order from the store first. Returns, replacements and warranty claims open once it is delivered.
                 </p>
               </div>
               <Link
@@ -1216,9 +1216,9 @@ export function ResolutionClient() {
                     <div className="border-b border-[#27272A] pb-3 space-y-2.5">
                       <div className="flex items-center justify-between">
                         <h2 className="text-sm font-bold text-[#FAFAFA] flex items-center gap-2">
-                          <RotateCcw className="w-4 h-4 text-[#0052FF]" /> Return &amp; Claim Request
+                          <RotateCcw className="w-4 h-4 text-[#0052FF]" /> Return or Claim
                         </h2>
-                        <span className="text-[10px] font-mono text-[#71717A]">Step 1: File Request</span>
+                        <span className="text-[10px] font-mono text-[#71717A]">Step 1</span>
                       </div>
                       <div className="flex flex-wrap items-center justify-between gap-2 pt-1 text-xs">
                         <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded font-mono text-[11px] font-bold bg-[#059669] text-white">
@@ -1232,7 +1232,7 @@ export function ResolutionClient() {
                             onChange={(e) => setConditionOpened(e.target.checked)}
                             className="accent-[#0052FF] w-4 h-4 cursor-pointer"
                           />
-                          Package Seal Broken
+                          Package was opened
                         </label>
                       </div>
                     </div>
@@ -1278,19 +1278,19 @@ export function ResolutionClient() {
             </>
           )}
 
-          {/* Bottom Section: Immutable Resolution Audit Ledger */}
+          {/* Bottom Section: past claims */}
           <div className="space-y-3">
             <div className="flex items-center justify-between px-1">
               <div className="flex items-center gap-2">
                 <ShieldCheck className="w-4 h-4 text-[#0052FF]" />
                 <span className="text-xs font-mono font-bold text-[#FAFAFA] uppercase tracking-wider">
-                  Claim Checker
+                  Your Past Claims
                 </span>
               </div>
               {auditSource === 'deterministic_rubric' && (
                 <div className="px-2.5 py-1 rounded border border-transparent bg-[#059669] text-white text-xs font-mono font-bold flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#FFFFFF]" />
-                  <span>Rule-based decision</span>
+                  <span>Decided by fixed rules</span>
                 </div>
               )}
             </div>

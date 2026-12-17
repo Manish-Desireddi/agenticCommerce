@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState, useEffect, useMemo } from 'react';
+import React, { useState, useEffect } from 'react';
 import Link from 'next/link';
 import {
   Sliders,
@@ -28,33 +28,20 @@ import { formatINR } from '@/utils/formatters';
 import { BreadcrumbNav } from '@/components/BreadcrumbNav';
 import { PageBanner } from '@/components/PageBanner';
 import { AgenticCommerceSpinner } from '@/components/states/LoadingState';
-
-const VERIFIED_FALLBACK_FREE_MODELS = [
-  { provider_id: 'meta-llama/llama-3.3-70b-instruct:free', display_name: 'Llama 3.3 70B Instruct (Free)', supports_tool_calling: true, supports_structured_output: true, context_window: 131072, category: 'free', is_free: true },
-  { provider_id: 'mistralai/mistral-small-3.2-24b-instruct:free', display_name: 'Mistral Small 3.2 24B (Free)', supports_tool_calling: true, supports_structured_output: true, context_window: 131072, category: 'free', is_free: true },
-  { provider_id: 'google/gemini-2.0-flash-exp:free', display_name: 'Gemini 2.0 Flash Exp (Free)', supports_tool_calling: true, supports_structured_output: true, context_window: 1048576, category: 'free', is_free: true },
-  { provider_id: 'qwen/qwen-2.5-72b-instruct:free', display_name: 'Qwen 2.5 72B Instruct (Free)', supports_tool_calling: true, supports_structured_output: true, context_window: 32768, category: 'free', is_free: true },
-  { provider_id: 'openrouter/free', display_name: 'OpenRouter Free Router (Dynamic)', supports_tool_calling: true, supports_structured_output: true, context_window: 131072, category: 'free', is_free: true },
-  { provider_id: 'meta-llama/llama-3.1-70b-instruct', display_name: 'Llama 3.1 70B Instruct (Pro Default)', supports_tool_calling: true, supports_structured_output: true, context_window: 131072, category: 'general', is_free: false },
-];
+import { useFreeModels } from '@/hooks/useFreeModels';
 
 export default function SettingsPage() {
   const { isMerchant } = useAuth();
-  const [modelsReady, setModelsReady] = useState(false);
   const {
     config,
     updateConfig,
     resetConfig,
-    availableModels,
-    isModelSwitching,
-    switchModel,
     saveOpenRouterKey,
     catalogTotalCount
   } = useConfig();
 
-  // Shared runtime settings (model, token budget) are operator-only; shoppers get a read-only view.
-  const [liveFreeModels, setLiveFreeModels] = useState<any[]>([]);
-  const [optimisticModelId, setOptimisticModelId] = useState<string | null>(null);
+  // The model pick is per visitor (stored in this browser, sent as X-Model-Id); the token budget stays operator-only.
+  const { models: freeModels, activeId: activeModelId, selectedId, select: selectModel, reload: reloadModels, loading: modelsLoading, failed: modelsFailed } = useFreeModels();
   const [localMaxTokens, setLocalMaxTokens] = useState<number>(config?.max_tokens ?? 1600);
   const [apiKeyInput, setApiKeyInput] = useState('');
   const [showKey, setShowKey] = useState(false);
@@ -66,75 +53,6 @@ export default function SettingsPage() {
       setLocalMaxTokens(config.max_tokens);
     }
   }, [config?.max_tokens]);
-
-  useEffect(() => {
-    let isMounted = true;
-    const fetchFreeModels = async () => {
-      try {
-        const res = await authFetch('/models/openrouter-free');
-        if (res.ok) {
-          const data = await res.json();
-          if (isMounted && data.models && Array.isArray(data.models)) {
-            const mapped = data.models.map((m: any) => {
-              const baseName = (m.name || m.id || '')
-                .replace(/\s*\((free|Free)\)\s*$/i, '')
-                .trim();
-              return {
-                provider_id: m.id,
-                display_name: `${baseName} (Free)`,
-                supports_tool_calling: true,
-                supports_structured_output: true,
-                context_window: m.context_length || 131072,
-                category: 'free',
-                is_free: true,
-              };
-            });
-            setLiveFreeModels(mapped);
-          }
-        }
-      } catch (err) {
-        console.warn('Failed to fetch live OpenRouter free models:', err);
-      } finally {
-        // Render the list once, after the live catalogue has merged, instead of swapping it under the shopper.
-        if (isMounted) setModelsReady(true);
-      }
-    };
-    fetchFreeModels();
-    return () => { isMounted = false; };
-  }, []);
-
-  const mergedModels = useMemo(() => {
-    const list = [...(availableModels || [])];
-    const seen = new Set(list.map((m: any) => m.provider_id));
-    for (const model of liveFreeModels) {
-      if (!seen.has(model.provider_id)) {
-        list.push(model);
-        seen.add(model.provider_id);
-      }
-    }
-    for (const freeModel of VERIFIED_FALLBACK_FREE_MODELS) {
-      if (!seen.has(freeModel.provider_id)) {
-        list.push(freeModel);
-        seen.add(freeModel.provider_id);
-      }
-    }
-    return list;
-  }, [availableModels, liveFreeModels]);
-
-  const activeModelId = optimisticModelId || config?.active_model_id || 'meta-llama/llama-3.1-70b-instruct';
-
-  const handleSelectModel = async (modelId: string) => {
-    if (!isMerchant) return;
-    setOptimisticModelId(modelId);
-    try {
-      const success = await switchModel(modelId);
-      if (!success) {
-        setOptimisticModelId(null);
-      }
-    } catch {
-      setOptimisticModelId(null);
-    }
-  };
 
   const handleSaveKey = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -171,12 +89,12 @@ export default function SettingsPage() {
     <div className="min-h-dvh bg-blade-base text-blade-high-contrast flex flex-col font-sans">
       <main className="w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-6 space-y-6">
         {/* Breadcrumb Navigation */}
-        <BreadcrumbNav items={[{ label: 'Settings & Cloud LLM' }]} />
+        <BreadcrumbNav items={[{ label: 'Settings & AI model' }]} />
 
         {/* Page Banner */}
         <PageBanner
-          title="Settings & Cloud LLM"
-          description="Choose the model agents use, add your OpenRouter key, and review your spend caps."
+          title="Settings & AI model"
+          description="Pick the free AI model that answers your searches, offers and returns, and review your spend limits."
           badgeText="System Configuration"
           BadgeIcon={Sliders}
           statsLabel="Catalog SKUs"
@@ -196,113 +114,101 @@ export default function SettingsPage() {
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">
           {/* Left / Center 2 Columns: Cloud LLM Model Selection */}
           <div className="lg:col-span-2 space-y-6">
-            <section className="bg-[#141414] border border-[#27272A] rounded-xl p-6 space-y-5">
+            <section id="ai-model" className="bg-[#141414] border border-[#27272A] rounded-xl p-6 space-y-5">
               <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-3 border-b border-[#27272A]">
                 <div>
                   <h2 className="text-base font-bold text-[#FAFAFA] flex items-center gap-2">
                     <Bot className="w-4 h-4 text-blade-primary-accent" />
-                    Model selector
+                    AI model
                   </h2>
                   <p className="text-xs text-[#A1A1AA] mt-1">
-                    Select the model the agents use for search, price negotiation and return decisions.
+                    Pick the model that answers your searches, price offers and return requests. Your choice applies only to you, in this browser.
                   </p>
                 </div>
-                {isModelSwitching && (
-                  <span className="self-start sm:self-auto text-[11px] font-mono text-white bg-[#D97706] px-2.5 py-1 rounded-full border border-transparent font-bold flex items-center gap-1.5 shrink-0">
-                    <AgenticCommerceSpinner size="sm" /> Switching Model...
-                  </span>
+                {selectedId && (
+                  <button
+                    type="button"
+                    onClick={() => selectModel(null)}
+                    className="self-start sm:self-auto min-h-[44px] sm:min-h-0 text-xs text-[#A1A1AA] hover:text-[#FAFAFA] underline shrink-0 cursor-pointer"
+                  >
+                    Use the default
+                  </button>
                 )}
               </div>
 
-              {!isMerchant && (
+              {modelsFailed && freeModels.length === 0 ? (
                 <p className="text-xs text-[#A1A1AA] bg-[#1E1E1E] border border-[#27272A] rounded-lg px-3 py-2">
-                  The model is shared by every visitor, so only the operator can change it. The highlighted card is the one in use.
+                  The model list could not be loaded.{' '}
+                  <button type="button" onClick={() => void reloadModels()} className="underline hover:text-[#FAFAFA] cursor-pointer">
+                    Try again
+                  </button>
                 </p>
-              )}
-
-              {/* Model Radio Cards Grid */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4" aria-busy={!modelsReady}>
-                {!modelsReady && [0, 1, 2, 3].map((i) => <div key={i} className="h-28 rounded-xl border border-[#27272A] bg-[#1E1E1E] animate-pulse" />)}
-                {modelsReady && mergedModels.map((model: any) => {
-                  const isSelected = activeModelId === model.provider_id;
-                  const isFree = model.is_free || model.provider_id.includes(':free') || model.provider_id.startsWith('openrouter/free');
-                  const contextK = model.context_window ? Math.round(model.context_window / 1024) : 128;
-                  const rawDisplayName = (model.display_name || model.provider_id)
-                    .replace(/\s*\((free|Free)\)\s*$/i, '')
-                    .replace(/\s*\((pro default|Pro Default)\)\s*$/i, '')
-                    .trim();
-
-                  return (
-                    <button
-                      key={model.provider_id}
-                      type="button"
-                      disabled={isModelSwitching || !isMerchant}
-                      aria-pressed={isSelected}
-                      onClick={() => handleSelectModel(model.provider_id)}
-                      className={`relative text-left p-4 rounded-xl border transition-all cursor-pointer flex flex-col justify-between space-y-3 group ${
-                        isSelected
-                          ? 'bg-[#1E1E1E] border-[#0052FF]  ring-1 ring-[#0052FF]'
-                          : 'bg-[#1E1E1E] border-[#27272A] hover:border-[#3F3F46] hover:bg-[#262626]'
-                      } ${isModelSwitching || !isMerchant ? 'opacity-80 cursor-not-allowed' : ''}`}
-                    >
-                      <div className="flex items-start justify-between gap-3 w-full">
-                        <div className="space-y-1 min-w-0 flex-1">
-                          <div className="flex items-center gap-2">
-                            <span className="font-bold text-sm text-[#FAFAFA] truncate">
-                              {rawDisplayName}
-                            </span>
-                            {isFree ? (
-                              <span className="text-[10px] font-mono font-bold text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded-full shrink-0">
-                                Free Tier
-                              </span>
+              ) : (
+                <div role="radiogroup" aria-label="AI model" aria-busy={modelsLoading} className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  {modelsLoading && [0, 1, 2, 3].map((i) => <div key={i} className="h-24 rounded-xl border border-[#27272A] bg-[#1E1E1E] animate-pulse" />)}
+                  {!modelsLoading && freeModels.map((model) => {
+                    const isSelected = activeModelId === model.id;
+                    const busy = model.busy_for_s > 0;
+                    const name = model.name.replace(/\s*\(free\)\s*$/i, '');
+                    const contextK = Math.round((model.context_length || 0) / 1000);
+                    return (
+                      <button
+                        key={model.id}
+                        type="button"
+                        role="radio"
+                        aria-checked={isSelected}
+                        onClick={() => selectModel(model.id)}
+                        className={`relative text-left p-4 rounded-xl border transition-colors cursor-pointer flex flex-col justify-between gap-3 group ${
+                          isSelected
+                            ? 'bg-[#1E1E1E] border-[#0052FF] ring-1 ring-[#0052FF]'
+                            : 'bg-[#1E1E1E] border-[#27272A] hover:border-[#3F3F46] hover:bg-[#262626]'
+                        }`}
+                      >
+                        <div className="flex items-start justify-between gap-3 w-full">
+                          <div className="space-y-1 min-w-0 flex-1">
+                            <span className="block font-bold text-sm text-[#FAFAFA] break-words">{name}</span>
+                            <span className="block text-[11px] font-mono text-[#A1A1AA] break-all">{model.id}</span>
+                          </div>
+                          <div className="shrink-0 mt-0.5">
+                            {isSelected ? (
+                              <div className="w-5 h-5 rounded-full bg-[#0052FF] text-white flex items-center justify-center">
+                                <Check className="w-3.5 h-3.5 stroke-[3]" />
+                              </div>
                             ) : (
-                              <span className="text-[10px] font-mono font-bold text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded-full shrink-0">
-                                Pro
-                              </span>
+                              <div className="w-5 h-5 rounded-full border border-[#3F3F46] group-hover:border-[#0052FF] transition-colors" />
                             )}
                           </div>
-                          <p className="text-[11px] font-mono text-[#A1A1AA] truncate">
-                            {model.provider_id}
-                          </p>
                         </div>
-
-                        <div className="shrink-0 mt-0.5">
-                          {isSelected ? (
-                            <div className="w-5 h-5 rounded-full bg-[#0052FF] text-white flex items-center justify-center">
-                              <Check className="w-3.5 h-3.5 stroke-[3]" />
-                            </div>
-                          ) : (
-                            <div className="w-5 h-5 rounded-full border border-[#27272A] group-hover:border-[#0052FF] transition-colors" />
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {model.id === 'openrouter/free' && (
+                            <span className="text-[10px] font-semibold text-[#DBEAFE] bg-[#0035A8] px-2 py-0.5 rounded">Recommended</span>
+                          )}
+                          {busy && (
+                            <span className="text-[10px] font-semibold text-[#FDE68A] bg-[#78350F] px-2 py-0.5 rounded">Busy, about {Math.ceil(model.busy_for_s)}s</span>
+                          )}
+                          {!model.json_mode && (
+                            <span className="text-[10px] text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded" title="This model may not follow the reply format price offers need, so offers can fail more often.">
+                              Offers may fail
+                            </span>
+                          )}
+                          {contextK > 0 && (
+                            <span className="text-[10px] text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded">
+                              Reads up to {contextK}k tokens
+                            </span>
                           )}
                         </div>
-                      </div>
-
-                      {/* Capabilities Slate Fills */}
-                      <div className="flex flex-wrap items-center gap-1.5 pt-1">
-                        {model.supports_tool_calling && (
-                          <span className="text-[10px] font-mono text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded">
-                            ReAct Tool Calling
-                          </span>
-                        )}
-                        {model.supports_structured_output && (
-                          <span className="text-[10px] font-mono text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded">
-                            Pydantic JSON
-                          </span>
-                        )}
-                        <span className="text-[10px] font-mono text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded">
-                          {contextK}k Context
-                        </span>
-                      </div>
-                    </button>
-                  );
-                })}
-              </div>
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
 
               <div className="p-3.5 rounded-lg bg-[#0A0A0A] border border-[#27272A] text-xs text-[#A1A1AA] flex items-start gap-2.5">
                 <Cpu className="w-4 h-4 text-blade-primary-accent shrink-0 mt-0.5" />
-                <div className="leading-relaxed font-sans">
-                  Default: <strong className="text-[#FAFAFA]">meta-llama/llama-3.1-70b-instruct</strong> for complex statutory policy evaluation, margin optimization, and multi-turn price negotiations. Free tier models auto-route with high-speed token generation and 0 API cost.
-                </div>
+                <p className="leading-relaxed">
+                  Only free models are offered. Every visitor shares one free request limit, so a model can be busy for a short time; pick another one or try again shortly.
+                  The default, <strong className="text-[#FAFAFA]">Free Models Router</strong>, sends each request to whichever free model is available.
+                </p>
               </div>
             </section>
 

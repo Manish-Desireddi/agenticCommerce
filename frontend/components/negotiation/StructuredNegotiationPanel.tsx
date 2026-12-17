@@ -25,7 +25,7 @@ import {
 import { toast } from 'sonner';
 import { formatINR } from '@/utils/formatters';
 import { authFetch } from '@/utils/authFetch';
-import { ModelPicker } from '@/components/ModelPicker';
+import { ModelStatusLink } from '@/components/ModelStatusLink';
 import { useCart } from '@/context/CartContext';
 import { trackEvent, captureException } from '@/utils/analytics';
 
@@ -477,7 +477,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
 
       {/* Bounded Controls */}
       <div className="space-y-4 overflow-y-auto flex-1 overscroll-contain pr-1">
-        <ModelPicker compact />
+        <ModelStatusLink />
 
         {/* Bulk Micro-Item Notice */}
         {isMicroItem && (

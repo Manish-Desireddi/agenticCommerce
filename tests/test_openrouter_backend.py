@@ -26,6 +26,7 @@ if PROJECT_ROOT not in sys.path:
 from fastapi.testclient import TestClient
 from main import app
 from core.config import settings, Settings, DynamicConfigUpdate
+from core.config import is_free_model_id
 from core.llm_provider import llm_provider, LLMProviderConfig, LLMResponse
 from agents.tools import unified_tool_registry
 
@@ -43,7 +44,7 @@ class TestOpenRouterConfiguration:
         """Verifies OpenRouter base URL and default model configuration."""
         assert hasattr(settings, "openrouter_api_key")
         assert settings.openrouter_base_url == "https://openrouter.ai/api/v1"
-        assert settings.openrouter_default_model == "meta-llama/llama-3.1-70b-instruct"
+        assert settings.openrouter_default_model == "openrouter/free"
 
     def test_zero_hardware_attributes_in_settings(self):
         """Asserts legacy hardware fields are completely eradicated from Settings."""
@@ -238,15 +239,16 @@ class TestOpenRouterLLMProvider:
         """Registry contains primary OpenRouter models with cloud categorization."""
         available = llm_provider.list_available_models()
         provider_ids = [m.provider_id for m in available]
-        assert "openrouter/meta-llama/llama-3.1-70b-instruct" in provider_ids
-        assert "openrouter/meta-llama/llama-3.3-70b-instruct" in provider_ids
+        assert "openrouter/free" in provider_ids
+        # Free tier only: no registered model may be billable.
+        assert all(is_free_model_id(pid) for pid in provider_ids)
 
         active = llm_provider.get_active_model()
         assert active.category == "cloud"
 
     def test_model_switching(self):
         """Switching active model updates provider and settings state."""
-        new_model = "openrouter/meta-llama/llama-3.3-70b-instruct"
+        new_model = "openrouter/meta-llama/llama-3.3-70b-instruct:free"
         switched = llm_provider.set_active_model(new_model)
         assert switched.provider_id == new_model
         assert llm_provider.active_model_id == new_model
@@ -256,8 +258,12 @@ class TestOpenRouterLLMProvider:
         with pytest.raises(ValueError):
             llm_provider.set_active_model("nonexistent-model/xyz")
 
-        # Reset back to primary default
-        llm_provider.set_active_model("openrouter/meta-llama/llama-3.1-70b-instruct")
+        # Paid models are refused even when the id is well formed
+        with pytest.raises(ValueError):
+            llm_provider.set_active_model("openrouter/meta-llama/llama-3.1-70b-instruct")
+
+        # Reset back to the router
+        llm_provider.set_active_model("openrouter/free")
 
     @pytest.mark.asyncio
     async def test_openrouter_direct_missing_key_fails_closed(self, monkeypatch):
@@ -267,7 +273,7 @@ class TestOpenRouterLLMProvider:
         messages = [{"role": "user", "content": "Hello"}]
         with pytest.raises(ValueError, match="No OpenRouter API key provided"):
             await llm_provider._call_openrouter_direct(
-                model_id="openrouter/meta-llama/llama-3.1-70b-instruct",
+                model_id="openrouter/meta-llama/llama-3.3-70b-instruct:free",
                 messages=messages,
                 response_format=None,
                 temperature=0.0,
@@ -300,7 +306,7 @@ class TestOpenRouterLLMProvider:
 
         monkeypatch.setattr(llm_provider, "_get_http_client", AsyncMock(return_value=FakeClient()))
         res = await llm_provider._call_openrouter_direct(
-            model_id="openrouter/meta-llama/llama-3.1-70b-instruct",
+            model_id="openrouter/meta-llama/llama-3.3-70b-instruct:free",
             messages=[{"role": "user", "content": "ping"}],
             response_format={"type": "json_object"},
             temperature=0.0,
@@ -316,8 +322,8 @@ class TestOpenRouterLLMProvider:
     async def test_openrouter_direct_api_error_handling(self, monkeypatch):
         """HTTP error from OpenRouter API raises RuntimeError fail-closed."""
         class ErrorResponse:
-            status_code = 429
-            text = "Rate limit exceeded"
+            status_code = 502
+            text = "Bad gateway"
 
         class ErrorClient:
             async def post(self, url, headers=None, json=None):
@@ -326,7 +332,7 @@ class TestOpenRouterLLMProvider:
         monkeypatch.setattr(llm_provider, "_get_http_client", AsyncMock(return_value=ErrorClient()))
         with pytest.raises(RuntimeError, match="OpenRouter API call failed"):
             await llm_provider._call_openrouter_direct(
-                model_id="openrouter/meta-llama/llama-3.1-70b-instruct",
+                model_id="openrouter/meta-llama/llama-3.3-70b-instruct:free",
                 messages=[{"role": "user", "content": "ping"}],
                 response_format=None,
                 temperature=0.0,

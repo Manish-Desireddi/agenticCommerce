@@ -117,6 +117,20 @@ async def check_model_health(
     return result
 
 
+@router.get('/free', summary="Free OpenRouter models a visitor can pick for their own requests")
+async def list_free_models(
+    caller: AuthenticatedIdentity = Depends(get_verified_caller_or_shopper)
+) -> Dict[str, Any]:
+    """Live free-tier catalog plus per-model cooldowns. Selection is per request (X-Model-Id), never global."""
+    from core.free_models import catalog_snapshot, default_model_id, get_free_models
+    await get_free_models()
+    return {
+        'default_id': default_model_id(),
+        'models': catalog_snapshot(),
+        'limits': 'Free models share a small request quota; a busy model recovers within a minute.',
+    }
+
+
 @router.get('/openrouter-free', summary="Fetch Live 100% Free Tool-Capable Models from OpenRouter")
 async def list_openrouter_free_tool_models(
     caller: AuthenticatedIdentity = Depends(get_verified_caller_or_shopper)

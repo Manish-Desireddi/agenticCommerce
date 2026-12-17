@@ -308,7 +308,8 @@ class EmbeddingEngine:
         except Exception as st_err:
             errors.append(f"SentenceTransformer local embedding note: {st_err}")
         api_key = (settings.openrouter_api_key or os.environ.get("OPENROUTER_API_KEY", "")).strip()
-        if _LITELLM_AVAILABLE and api_key and not api_key.startswith("mock_"):
+        # OpenRouter embeddings are billed per token; the deployment is free-tier only, so this path is opt-in.
+        if _LITELLM_AVAILABLE and api_key and not api_key.startswith("mock_") and os.environ.get("ALLOW_PAID_EMBEDDINGS") == "1":
             try:
                 kwargs = {
                     "model": self.model_name,

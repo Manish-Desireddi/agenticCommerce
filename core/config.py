@@ -1,7 +1,8 @@
 import os
+import re
 from typing import Optional, List
 from pydantic_settings import BaseSettings
-from pydantic import BaseModel, Field, model_validator, AliasChoices
+from pydantic import BaseModel, Field, field_validator, model_validator, AliasChoices
 
 
 def normalize_openrouter_model_id(model_id: Optional[str]) -> str:
@@ -20,6 +21,22 @@ def normalize_openrouter_model_id(model_id: Optional[str]) -> str:
         if len(parts) >= 3:
             return clean[len("openrouter/"):]
     return clean
+
+
+ROUTER_MODEL_ID = "openrouter/free"
+_FREE_MODEL_ID_RE = re.compile(r"^~?[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._:/-]*$", re.IGNORECASE)
+
+
+def is_free_model_id(model_id: Optional[str]) -> bool:
+    """True only for ids OpenRouter guarantees are free: the `openrouter/free` router or a `:free` variant."""
+    if not model_id:
+        return False
+    mid = normalize_openrouter_model_id(model_id)
+    if len(mid) > 120:
+        return False
+    if mid == ROUTER_MODEL_ID:
+        return True
+    return bool(_FREE_MODEL_ID_RE.fullmatch(mid)) and mid.endswith(":free")
 
 
 class DynamicConfigUpdate(BaseModel):
@@ -58,7 +75,7 @@ class Settings(BaseSettings):
         default="https://openrouter.ai/api/v1",
         validation_alias="OPENROUTER_BASE_URL",
     )
-    openrouter_default_model: str = "meta-llama/llama-3.1-70b-instruct"
+    openrouter_default_model: str = "openrouter/free"
     
     # Cloud Embedding & Model Inference
     embedding_batch_size: int = 32
@@ -79,6 +96,12 @@ class Settings(BaseSettings):
         default=[],
     )
     max_react_iterations: int = Field(default=5, validation_alias="MAX_REACT_ITERATIONS")
+
+    @field_validator("openrouter_default_model", "active_model_id", "llm_model_id", mode="after")
+    @classmethod
+    def _free_models_only(cls, value: str) -> str:
+        # The deployment runs on the OpenRouter free tier; a paid id left in the environment degrades to the router.
+        return value if is_free_model_id(value) else ROUTER_MODEL_ID
     
     # Supabase Authentication & Multi-Tenant RLS
     supabase_url: str = Field(default="", validation_alias="SUPABASE_URL")

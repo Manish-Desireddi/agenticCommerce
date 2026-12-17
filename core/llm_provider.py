@@ -16,6 +16,9 @@ def is_retryable_llm_error(exc: BaseException) -> bool:
         return False
     if isinstance(exc, (ValueError, KeyError)):
         return False
+    # A 429 on the shared free tier is certain to fail again until the cooldown ends; replaying it only burns quota.
+    if type(exc).__name__ == "FreeModelRateLimited":
+        return False
     err_str = str(exc)
     if (
         '401' in err_str
@@ -47,6 +50,11 @@ from core.config import settings, normalize_openrouter_model_id
 from core.telemetry import ExecutionTimer, log_debug_telemetry
 
 logger = logging.getLogger(__name__)
+
+from core.free_models import is_free_model_id
+
+# Without a visitor pick, at most this many extra free models are tried after the primary one.
+MAX_FREE_FALLBACKS = 2
 
 
 class DecodingProfile(str, Enum):
@@ -317,21 +325,6 @@ class LLMProvider:
         for m_cfg in VERIFIED_FREE_TOOL_MODELS:
             self._registry[m_cfg.provider_id] = m_cfg
 
-        for model_id in [
-            "openrouter/free",
-            "openrouter/meta-llama/llama-3.1-70b-instruct",
-            "openrouter/meta-llama/llama-3.3-70b-instruct",
-        ]:
-            if model_id not in self._registry:
-                self._registry[model_id] = LLMProviderConfig(
-                    provider_id=model_id,
-                    display_name=model_id.split("/")[-1],
-                    context_window=131072,
-                    supports_tool_calling=True,
-                    supports_structured_output=True,
-                    category="cloud"
-                )
-
         # Dynamic Discovery of free tool-capable models
         dynamic_free = discover_openrouter_free_tool_models()
         for model_cfg in dynamic_free:
@@ -389,6 +382,8 @@ class LLMProvider:
 
         if target_id not in self._registry:
             raise ValueError(f"Model '{provider_id}' not in registry. Available: {list(self._registry.keys())}")
+        from core.free_models import require_free_model
+        require_free_model(target_id)
         self._active_model_id = target_id
         settings.active_model_id = normalize_openrouter_model_id(target_id)
         log_debug_telemetry("llm_model_switched", {"new_model": target_id})
@@ -478,7 +473,15 @@ class LLMProvider:
                 sanitized_messages.append(msg)
 
         api_key = self._get_api_key(custom_api_key or kwargs.get("api_key"))
-        target_model = model_override or self._active_model_id
+        from core.free_models import (
+            FreeModelRateLimited, cooldown_remaining_s, request_model_or_none, require_free_model,
+        )
+        # A visitor's own pick is honoured strictly (no silent substitution), so the model shown in the UI is
+        # the model that answered. Without a pick, a short free-only fallback chain protects availability.
+        picked_model = None if model_override else request_model_or_none()
+        # A paid ACTIVE_MODEL_ID left in the environment must not take the app down; the free router serves instead.
+        shared_default = self._active_model_id if is_free_model_id(self._active_model_id) else "openrouter/free"
+        target_model = require_free_model(model_override or picked_model or shared_default)
 
         # Graceful degradation under Tier 1
         if cost_killswitch.get_active_tier() == DegradationTier.TIER_1_DEGRADED:
@@ -492,7 +495,12 @@ class LLMProvider:
         if not api_key:
             raise ValueError("No OpenRouter API key provided.")
 
-        models_to_try = [target_model] + [m for m in self._fallback_chain if m != target_model]
+        if picked_model:
+            models_to_try = [target_model]
+        else:
+            # Each extra attempt spends the shared free quota, so the chain is short and free-only.
+            fallbacks = [m for m in self._fallback_chain if m != target_model and is_free_model_id(m)]
+            models_to_try = [target_model] + fallbacks[:MAX_FREE_FALLBACKS]
         if not allow_degrade:
             is_target_low_tier = "8b" in target_model.lower() or ":free" in target_model.lower()
             if not is_target_low_tier:
@@ -509,8 +517,13 @@ class LLMProvider:
 
         for model_id in models_to_try:
             # Circuit breaker: fail-fast if model failed recently (60s cooldown)
+            parked_s = cooldown_remaining_s(model_id)
+            if parked_s > 0:
+                last_error = FreeModelRateLimited(model_id, parked_s)
+                continue
             if self._circuit_breakers.get(model_id, 0) > time.time():
                 logger.debug(f"Circuit breaker open for {model_id}, skipping.")
+                last_error = RuntimeError(f"{model_id} failed recently and is cooling down")
                 continue
 
             try:
@@ -566,6 +579,9 @@ class LLMProvider:
                 if isinstance(exc, RetryError):
                     exc = exc.last_attempt.exception() if hasattr(exc, "last_attempt") else exc
                 last_error = exc
+                if isinstance(exc, FreeModelRateLimited):
+                    # Cooldown is already recorded per model (or account-wide on a daily cap).
+                    continue
                 self._circuit_breakers[model_id] = time.time() + 60.0
                 logger.warning(
                     "LLM call failed for model=%s: %s. Circuit breaker opened. Trying next.",
@@ -583,6 +599,8 @@ class LLMProvider:
         if isinstance(last_error, RetryError):
             last_error = last_error.last_attempt.exception() if hasattr(last_error, "last_attempt") else last_error
         logger.error(f"All models exhausted. Last error: {last_error}")
+        if isinstance(last_error, FreeModelRateLimited):
+            raise last_error
         raise RuntimeError(f"LLM Inference failed: {last_error}")
 
     async def generate_speculative_cascade(
@@ -685,7 +703,10 @@ class LLMProvider:
         if not api_key:
             raise ValueError("No OpenRouter API key provided.")
 
-        model_name = normalize_openrouter_model_id(model_id)
+        from core.free_models import (
+            FreeModelRateLimited, is_daily_cap_response, mark_rate_limited, parse_retry_after_s, require_free_model,
+        )
+        model_name = require_free_model(model_id)
         payload: Dict[str, Any] = {
             "model": model_name,
             "messages": messages,
@@ -712,6 +733,10 @@ class LLMProvider:
         url = f"{settings.openrouter_base_url.rstrip('/')}/chat/completions"
 
         resp = await client.post(url, headers=headers, json=payload)
+        if resp.status_code == 429:
+            daily_cap = is_daily_cap_response(resp.text)
+            wait = mark_rate_limited(model_id, parse_retry_after_s(resp.headers), daily_cap)
+            raise FreeModelRateLimited(model_id, wait, daily_cap)
         if resp.status_code != 200:
             err_msg = resp.text
             raise RuntimeError(f"OpenRouter API call failed ({resp.status_code}): {err_msg}")
@@ -742,8 +767,8 @@ class LLMProvider:
         completion_tokens = usage.get("completion_tokens", 0)
         total_tokens = usage.get("total_tokens", prompt_tokens + completion_tokens)
 
-        model_config = self._registry.get(model_id)
-        display_name = model_config.display_name if model_config else model_id
+        from core.free_models import display_name_for
+        display_name = display_name_for(model_id)
 
         log_debug_telemetry("llm_inference_completed", {
             "model": model_id,

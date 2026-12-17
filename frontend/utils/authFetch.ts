@@ -68,6 +68,8 @@ function withTimeout(signal: AbortSignal | null | undefined, timeoutMs: number):
   };
 }
 
+export const MODEL_STORAGE_KEY = 'agentic_model_id';
+
 async function timedFetch(url: string, init: RequestInit, timeoutMs: number): Promise<Response> {
   const { signal, done } = withTimeout(init.signal, timeoutMs);
   try {
@@ -165,6 +167,12 @@ async function authFetchOnce(
       }
     }
 
+    // The shopper's own free-model pick is per request, so one visitor's choice never changes anyone else's.
+    const pickedModel = localStorage.getItem(MODEL_STORAGE_KEY);
+    if (pickedModel && !headers.has('X-Model-Id') && !endpoint.includes('/auth/')) {
+      headers.set('X-Model-Id', pickedModel);
+    }
+
     // A user's OpenRouter key is stored server-side (encrypted); it is never kept in the browser or sent per request.
     localStorage.removeItem('agentic_openrouter_key');
   }
@@ -186,7 +194,8 @@ async function authFetchOnce(
       // 5-minute sliding window time-bucket to allow deliberate retry post-window
       const timeBucket = Math.floor(Date.now() / 300_000);
       const bodyStr = typeof options.body === 'string' ? options.body : '';
-      const seed = `${method}:${url}:${bodyStr}:${timeBucket}`;
+      // The model is part of the key: the same offer sent to a different model is a new request, not a replay.
+      const seed = `${method}:${url}:${bodyStr}:${headers.get('X-Model-Id') || ''}:${timeBucket}`;
       idempotencyKey = await computeHash(seed);
       headers.set('X-Idempotency-Key', idempotencyKey);
     }

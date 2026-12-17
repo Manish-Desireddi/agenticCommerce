@@ -12,6 +12,7 @@ import { AutonomousSettlementModal } from '@/components/AutonomousSettlementModa
 
 import { WorkbenchProvider, useWorkbenchContext } from '@/context/WorkbenchContext';
 import { HeroBanner } from '@/components/HeroBanner';
+import { ModelPicker } from '@/components/ModelPicker';
 import { CommandFeed } from '@/components/workbench/CommandFeed';
 import { TelemetryHUD } from '@/components/TelemetryHUD';
 import { SubAgentSwarmView } from '@/components/SubAgentSwarmView';
@@ -157,6 +158,10 @@ function AICommerceWorkbench() {
             }}
             totalCatalogCount={0}
           />
+
+          <div className="px-4 py-3 bg-[#141414] border border-[#27272A] rounded-xl">
+            <ModelPicker />
+          </div>
 
           {/* Command Feed (replaces chatbot) */}
           <CommandFeed

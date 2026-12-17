@@ -1,0 +1,198 @@
+"""Free-tier OpenRouter model catalog, per-request model selection and rate-limit cooldowns.
+
+The deployment uses one shared OpenRouter key on the free tier (roughly 20 requests/minute and a small daily
+cap across all free models), so three things live here:
+  * a hard free-only gate: an id is usable only if OpenRouter guarantees it costs nothing (`:free` suffix or the
+    `openrouter/free` router). Anything else is refused before a request is built.
+  * the live catalog of free text models, cached with stale-on-error so a catalog outage never blocks picking.
+  * cooldowns: a 429 on one model parks that model (or every free model on a daily-cap hit) so we stop spending
+    the shared quota on calls that are certain to fail, and the picker can show which models are busy.
+"""
+from __future__ import annotations
+
+import asyncio
+import contextvars
+import time
+from dataclasses import dataclass, asdict
+from typing import Any, Dict, List, Optional
+
+import httpx
+
+from core.config import ROUTER_MODEL_ID, is_free_model_id, normalize_openrouter_model_id, settings
+from core.telemetry import log_debug_telemetry
+
+CATALOG_TTL_S = 600.0
+CATALOG_TIMEOUT_S = 6.0
+MIN_COOLDOWN_S = 5.0
+MAX_COOLDOWN_S = 3600.0
+DEFAULT_RATE_LIMIT_COOLDOWN_S = 30.0
+
+# Set per request by ModelSelectionMiddleware; read by LLMProvider.generate.
+requested_model: contextvars.ContextVar[Optional[str]] = contextvars.ContextVar("requested_model", default=None)
+
+
+class FreeModelOnlyError(ValueError):
+    """Raised when a non-free model id reaches an inference path."""
+
+
+class FreeModelRateLimited(RuntimeError):
+    """The free tier rejected the call; `retry_after_s` says when the model is worth trying again."""
+
+    def __init__(self, model_id: str, retry_after_s: float, daily_cap: bool = False) -> None:
+        self.model_id = model_id
+        self.retry_after_s = retry_after_s
+        self.daily_cap = daily_cap
+        super().__init__(f"OpenRouter rate limit (429) for {model_id}; retry in {retry_after_s:.0f}s")
+
+
+@dataclass(frozen=True)
+class FreeModel:
+    id: str
+    name: str
+    context_length: int
+    json_mode: bool
+
+
+def canonical_model_id(model_id: Optional[str]) -> str:
+    return normalize_openrouter_model_id(model_id)
+
+
+def require_free_model(model_id: Optional[str]) -> str:
+    if not is_free_model_id(model_id):
+        raise FreeModelOnlyError(f"Model '{model_id}' is not a free OpenRouter model; paid models are disabled.")
+    return canonical_model_id(model_id)
+
+
+# --- cooldowns -------------------------------------------------------------------------------------------------
+_cooldown_until: Dict[str, float] = {}
+_global_cooldown_until: float = 0.0
+
+
+def mark_rate_limited(model_id: str, retry_after_s: Optional[float], daily_cap: bool = False) -> float:
+    """Park a model after a 429. A daily-cap response parks every free model because the quota is account-wide."""
+    global _global_cooldown_until
+    wait = DEFAULT_RATE_LIMIT_COOLDOWN_S if retry_after_s is None else retry_after_s
+    wait = min(max(wait, MIN_COOLDOWN_S), MAX_COOLDOWN_S)
+    until = time.time() + wait
+    if daily_cap:
+        _global_cooldown_until = max(_global_cooldown_until, until)
+    else:
+        _cooldown_until[canonical_model_id(model_id)] = max(_cooldown_until.get(canonical_model_id(model_id), 0.0), until)
+    log_debug_telemetry("free_model_cooldown", {"model": model_id, "wait_s": round(wait, 1), "daily_cap": daily_cap})
+    return wait
+
+
+def cooldown_remaining_s(model_id: str) -> float:
+    now = time.time()
+    until = max(_cooldown_until.get(canonical_model_id(model_id), 0.0), _global_cooldown_until)
+    return max(0.0, until - now)
+
+
+def parse_retry_after_s(headers: Any) -> Optional[float]:
+    """Seconds to wait from `Retry-After` or OpenRouter's `X-RateLimit-Reset` (epoch milliseconds)."""
+    try:
+        raw = headers.get("retry-after")
+        if raw:
+            return float(raw)
+        reset = headers.get("x-ratelimit-reset")
+        if reset:
+            value = float(reset)
+            seconds = value / 1000.0 - time.time() if value > 1e11 else value - time.time()
+            return max(0.0, seconds)
+    except (TypeError, ValueError):
+        return None
+    return None
+
+
+def is_daily_cap_response(body: str) -> bool:
+    lowered = (body or "").lower()
+    return "per-day" in lowered or "per day" in lowered or "daily" in lowered
+
+
+# --- catalog ---------------------------------------------------------------------------------------------------
+_catalog: List[FreeModel] = []
+_catalog_at: float = 0.0
+_catalog_lock: Optional[asyncio.Lock] = None
+
+
+def _parse_catalog(rows: List[Dict[str, Any]]) -> List[FreeModel]:
+    found: List[FreeModel] = []
+    for row in rows:
+        mid = str(row.get("id") or "")
+        pricing = row.get("pricing") or {}
+        try:
+            zero_priced = float(pricing.get("prompt") or 0.0) == 0.0 and float(pricing.get("completion") or 0.0) == 0.0
+        except (TypeError, ValueError):
+            zero_priced = False
+        modalities = (row.get("architecture") or {}).get("output_modalities") or ["text"]
+        if not (zero_priced and is_free_model_id(mid) and modalities == ["text"]):
+            continue
+        params = row.get("supported_parameters") or []
+        found.append(FreeModel(
+            id=canonical_model_id(mid),
+            name=str(row.get("name") or mid),
+            context_length=int(row.get("context_length") or 0),
+            json_mode="response_format" in params or "structured_outputs" in params,
+        ))
+    # The router first (best default under a shared quota), then the largest context windows.
+    found.sort(key=lambda m: (m.id != ROUTER_MODEL_ID, -m.context_length, m.id))
+    return found
+
+
+async def _fetch_catalog() -> List[FreeModel]:
+    headers = {"User-Agent": "AgenticCommerce/1.0"}
+    async with httpx.AsyncClient(timeout=CATALOG_TIMEOUT_S) as client:
+        resp = await client.get(f"{settings.openrouter_base_url.rstrip('/')}/models", headers=headers)
+    resp.raise_for_status()
+    return _parse_catalog(resp.json().get("data", []))
+
+
+def _router_only() -> List[FreeModel]:
+    return [FreeModel(id=ROUTER_MODEL_ID, name="OpenRouter Free Router", context_length=200000, json_mode=True)]
+
+
+async def get_free_models(force: bool = False) -> List[FreeModel]:
+    """Live free-model catalog; serves the last good copy when OpenRouter is unreachable."""
+    global _catalog, _catalog_at, _catalog_lock
+    now = time.time()
+    if _catalog and not force and now - _catalog_at < CATALOG_TTL_S:
+        return _catalog
+    if _catalog_lock is None:
+        _catalog_lock = asyncio.Lock()
+    async with _catalog_lock:
+        if _catalog and not force and time.time() - _catalog_at < CATALOG_TTL_S:
+            return _catalog
+        try:
+            fetched = await _fetch_catalog()
+            if fetched:
+                _catalog, _catalog_at = fetched, time.time()
+                log_debug_telemetry("free_model_catalog_refreshed", {"count": len(fetched)})
+        except Exception as exc:
+            log_debug_telemetry("free_model_catalog_error", {"error": type(exc).__name__})
+            # Retry soon instead of waiting a full TTL, but keep serving what we have.
+            _catalog_at = time.time() - CATALOG_TTL_S + 30.0 if _catalog else 0.0
+        return _catalog or _router_only()
+
+
+def catalog_snapshot() -> List[Dict[str, Any]]:
+    models = _catalog or _router_only()
+    return [{**asdict(m), "busy_for_s": round(cooldown_remaining_s(m.id))} for m in models]
+
+
+def display_name_for(model_id: str) -> str:
+    canonical = canonical_model_id(model_id)
+    for m in _catalog:
+        if m.id == canonical:
+            return m.name
+    return canonical
+
+
+def default_model_id() -> str:
+    configured = canonical_model_id(settings.active_model_id)
+    return configured if is_free_model_id(configured) else ROUTER_MODEL_ID
+
+
+def request_model_or_none() -> Optional[str]:
+    """Free model chosen for the current request, if any."""
+    value = requested_model.get()
+    return value if is_free_model_id(value) else None

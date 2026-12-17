@@ -20,6 +20,7 @@ from typing import Any, Dict, List, Optional
 
 from pydantic import ValidationError
 
+from core.free_models import FreeModelRateLimited
 from core.telemetry import log_debug_telemetry, trace_span
 from services.negotiation_guardrails import (
     TRANCHE_TOTAL_CAP_INR,
@@ -208,6 +209,11 @@ class DealNegotiator:
                 except (asyncio.TimeoutError, TimeoutError):
                     stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
                     return self._unavailable(ctx, "LLM_TIMEOUT", start, extra_overrides, stage_ms=stage_ms)
+                except FreeModelRateLimited as exc:
+                    stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
+                    return self._unavailable(
+                        ctx, "MODEL_RATE_LIMITED", start, extra_overrides, stage_ms=stage_ms, retry_after_s=exc.retry_after_s,
+                    )
                 except Exception as exc:
                     log_debug_telemetry("negotiator_llm_error", {"error": type(exc).__name__})
                     stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
@@ -237,16 +243,25 @@ class DealNegotiator:
         extra_overrides: Optional[List[str]] = None,
         model: Optional[str] = None,
         stage_ms: Optional[Dict[str, float]] = None,
+        retry_after_s: Optional[float] = None,
     ) -> DealResult:
         list_p = round(float(ctx.list_price_inr), 2)
+        if retry_after_s is not None:
+            # Free models share one request quota; say so, and tell the shopper that a different model may be free.
+            message = (
+                f"This free AI model is busy right now (free-tier request limit), so the listed price of ₹{list_p:,.2f} "
+                f"per unit applies. Try again in about {max(1, round(retry_after_s))} seconds or pick another model."
+            )
+        else:
+            message = (
+                f"Price negotiation is unavailable right now, so the listed price of ₹{list_p:,.2f} per unit applies. "
+                "Please try again in a moment."
+            )
         return DealResult(
             accepted=False,
             unit_price_inr=list_p,
             quantity=int(ctx.requested_quantity),
-            message=(
-                f"Price negotiation is unavailable right now, so the listed price of ₹{list_p:,.2f} per unit applies. "
-                "Please try again in a moment."
-            ),
+            message=message,
             offers=[],
             overrides=list(extra_overrides or []),
             source="HELD",

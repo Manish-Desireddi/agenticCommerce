@@ -562,11 +562,13 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         const message =
           errName === 'TimeoutError'
             ? 'The assistant took too long to respond. Please try again.'
-            : err instanceof Error ? err.message : 'An error occurred during multi-agent inference.';
+            // fetch() rejects with a bare TypeError when the server drops the connection or the host returns an error page.
+            : err instanceof TypeError ? 'The server did not respond. Please try again in a moment.'
+            : err instanceof Error ? err.message : 'Something went wrong with this search. Please try again.';
         setApiError({
           message,
           code: 'AGENT_INFERENCE_ERR',
-          details: 'Check if FastAPI server and FAISS indices are loaded properly.',
+          details: 'If this keeps happening, pick another AI model in Settings.',
         });
         setTurns((prev) =>
           prev.map((t) =>

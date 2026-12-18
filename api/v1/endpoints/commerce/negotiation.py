@@ -376,9 +376,13 @@ async def negotiate_price(
         tranche_src = next((o for o in offers if o.get("kind") == "TRANCHE_SPLIT"), None) or tranche_offer(proposed_price, quantity)
         alt_offer = next((o for o in offers if o.get("kind") == "ALTERNATIVE_SKU"), None)
 
+        # Only an item that actually fits the shopper's budget is offered as "within your budget".
         alt_pick = None
         if alt_skus:
-            alt_pick = next((a for a in alt_skus if alt_offer and str(a["id"]) == str(alt_offer.get("product_id"))), alt_skus[0])
+            alt_pick = next((a for a in alt_skus if alt_offer and str(a["id"]) == str(alt_offer.get("product_id"))), None)
+            if alt_pick is None:
+                in_budget = [a for a in alt_skus if 0 < float(a.get("price_inr") or 0.0) <= target_offer]
+                alt_pick = max(in_budget, key=lambda a: float(a["price_inr"])) if in_budget else None
 
         alt_sku_card = None
         if alt_pick:
@@ -397,7 +401,7 @@ async def negotiate_price(
                 "price_inr": float(alt_pick["price_inr"]),
                 "category": str(alt_pick["category"]),
                 "image_url": alt_meta.get("image_url") or "",
-                "description": f"Switch to {alt_pick['title']} at ₹{float(alt_pick['price_inr']):,.2f}, which comfortably satisfies your ₹{target_offer:,.2f} target budget."
+                "description": f"A similar item, {alt_pick['title']}, costs ₹{float(alt_pick['price_inr']):,.2f}, within your ₹{target_offer:,.2f} budget."
             }
 
         def _tranche_card(title: str, description: str):

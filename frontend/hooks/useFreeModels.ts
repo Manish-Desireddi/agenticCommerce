@@ -28,7 +28,7 @@ function readStoredModel(): string | null {
 export function useFreeModels() {
   const [models, setModels] = useState<FreeModel[]>([]);
   const [defaultId, setDefaultId] = useState<string>(ROUTER_ID);
-  const [selectedId, setSelectedId] = useState<string | null>(readStoredModel);
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
 
@@ -54,6 +54,8 @@ export function useFreeModels() {
   }, []);
 
   useEffect(() => {
+    // Read after mount so the server render and the first client render agree.
+    setSelectedId(readStoredModel());
     void load();
     const sync = () => setSelectedId(readStoredModel());
     window.addEventListener(CHANGE_EVENT, sync);

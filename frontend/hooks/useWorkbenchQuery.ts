@@ -229,43 +229,31 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     return `sess_${Date.now()}`;
   });
 
-  const [turns, setTurns] = useState<WorkbenchTurn[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.sessionStorage?.getItem('agentic_workbench_turns');
-        if (stored) return JSON.parse(stored);
-      } catch (e) {
-        console.debug('Failed to parse agentic_workbench_turns from sessionStorage:', e);
-      }
-    }
-    return [];
-  });
-  const [feedCards, setFeedCards] = useState<FeedCard[]>(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        const stored = window.sessionStorage?.getItem('agentic_workbench_feed');
-        if (stored) return JSON.parse(stored);
-      } catch (e) {
-        console.debug('Failed to parse agentic_workbench_feed from sessionStorage:', e);
-      }
-    }
-    return [];
-  });
+  // Restored after mount, not in the initial state: the server renders an empty feed, so reading sessionStorage
+  // during the first render made the client tree differ from the server HTML (React hydration error #418).
+  const [turns, setTurns] = useState<WorkbenchTurn[]>([]);
+  const [feedCards, setFeedCards] = useState<FeedCard[]>([]);
   const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([]);
   const [isLoading, setIsLoading] = useState(false);
   const abortRef = useRef<AbortController | null>(null);
   const [currentQuery, setCurrentQuery] = useState('');
-  const [hasSearched, setHasSearched] = useState<boolean>(() => {
-    if (typeof window !== 'undefined') {
+  const [hasSearched, setHasSearched] = useState<boolean>(false);
+  const [restored, setRestored] = useState(false);
+
+  useEffect(() => {
+    const read = <T,>(key: string, fallback: T): T => {
       try {
-        const stored = window.sessionStorage?.getItem('agentic_workbench_searched');
-        if (stored) return JSON.parse(stored);
-      } catch (e) {
-        console.debug('Failed to parse agentic_workbench_searched from sessionStorage:', e);
+        const stored = window.sessionStorage?.getItem(key);
+        return stored ? (JSON.parse(stored) as T) : fallback;
+      } catch {
+        return fallback;
       }
-    }
-    return false;
-  });
+    };
+    setTurns(read<WorkbenchTurn[]>('agentic_workbench_turns', []));
+    setFeedCards(read<FeedCard[]>('agentic_workbench_feed', []));
+    setHasSearched(read<boolean>('agentic_workbench_searched', false));
+    setRestored(true);
+  }, []);
   const [latencyMs, setLatencyMs] = useState(0);
   const [modelProfile, setModelProfile] = useState(DEFAULT_MODEL_PROFILE);
   const [routingStrategy, setRoutingStrategy] = useState(DEFAULT_ROUTING_STRATEGY);
@@ -286,30 +274,17 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     }
   }, []);
 
-  // Synchronize state changes to sessionStorage
+  // Persist only after the restore, so the empty first render never overwrites the saved session.
   useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage?.setItem('agentic_workbench_turns', JSON.stringify(turns));
-      } catch (e) {}
+    if (!restored) return;
+    try {
+      window.sessionStorage?.setItem('agentic_workbench_turns', JSON.stringify(turns));
+      window.sessionStorage?.setItem('agentic_workbench_feed', JSON.stringify(feedCards));
+      window.sessionStorage?.setItem('agentic_workbench_searched', JSON.stringify(hasSearched));
+    } catch {
+      // Storage full or disabled: the feed still works for this page view.
     }
-  }, [turns]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage?.setItem('agentic_workbench_feed', JSON.stringify(feedCards));
-      } catch (e) {}
-    }
-  }, [feedCards]);
-
-  useEffect(() => {
-    if (typeof window !== 'undefined') {
-      try {
-        window.sessionStorage?.setItem('agentic_workbench_searched', JSON.stringify(hasSearched));
-      } catch (e) {}
-    }
-  }, [hasSearched]);
+  }, [restored, turns, feedCards, hasSearched]);
 
   const fetchAuditData = useCallback(async () => {
     try {
@@ -410,12 +385,13 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
           product_ids: t.recommendations.map((r) => r.id),
         }));
 
-        const res = await authFetch('/commerce/chat', {
+        // Every manual attempt is a fresh request; the default body-hash key would replay a failed answer on Retry.
+        const attemptKey = generateId();
+        const sendChat = () => authFetch('/commerce/chat', {
           method: 'POST',
           signal: controller.signal,
           timeoutMs: CHAT_TIMEOUT_MS,
-          // Every attempt is a fresh request; the default body-hash key would replay a failed answer on Retry.
-          headers: { 'X-Idempotency-Key': generateId() },
+          headers: { 'X-Idempotency-Key': attemptKey },
           body: JSON.stringify({
             query: trimmedQuery,
             action,
@@ -424,6 +400,16 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
             conversation_history: historyPayload,
           }),
         });
+        let res: Response;
+        try {
+          res = await sendChat();
+        } catch (firstErr) {
+          // A dropped connection (Render restarting, a proxy error page without CORS) surfaces as a bare TypeError.
+          // Retry once with the same idempotency key, so a request the server did finish is replayed, not redone.
+          if (!(firstErr instanceof TypeError) || controller.signal.aborted) throw firstErr;
+          await new Promise((resolve) => setTimeout(resolve, 1500));
+          res = await sendChat();
+        }
 
         const latency = performance.now() - startTime;
         setLatencyMs(latency);

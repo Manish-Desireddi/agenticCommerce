@@ -1,3 +1,4 @@
+import logging
 import os
 import json
 from datetime import datetime, timezone
@@ -533,7 +534,9 @@ elif is_pooler:
         pool_size=3,
         max_overflow=5,
         pool_pre_ping=True,
-        pool_recycle=120,
+        # A 120s recycle made the first query after a quiet spell pay a fresh TLS + Supavisor handshake (1.5-5s).
+        # pre_ping already drops connections the pooler closed, and keep_pool_warm keeps one connection hot.
+        pool_recycle=900,
         echo=False,
         connect_args=async_connect_args
     )
@@ -554,6 +557,21 @@ AsyncSessionLocal = async_sessionmaker(
     expire_on_commit=False,
     autoflush=False
 )
+
+async def keep_pool_warm(interval_s: float = 60.0) -> None:
+    """Touch the pool on an interval so a pooled connection stays open between requests on a quiet demo."""
+    import asyncio
+    from sqlalchemy import text as _text
+    while True:
+        try:
+            await asyncio.sleep(interval_s)
+            async with AsyncSessionLocal() as session:
+                await session.execute(_text("SELECT 1"))
+        except asyncio.CancelledError:
+            break
+        except Exception as exc:
+            logging.getLogger(__name__).debug("db keepalive failed: %s", type(exc).__name__)
+
 
 async def get_async_db() -> AsyncGenerator[AsyncSession, None]:
     """FastAPI async dependency yielding an AsyncSession."""

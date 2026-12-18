@@ -137,7 +137,7 @@ function AICommerceWorkbench() {
     <div className="min-h-screen min-h-dvh bg-blade-canvas-bg text-blade-text-primary flex flex-col font-sans">
 
       <div className="flex-1 flex w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12">
-        <main className="flex-1 flex flex-col gap-6 p-4 sm:p-6 lg:p-8 w-full max-w-full overflow-hidden transition-all duration-300">
+        <main className="flex-1 flex flex-col gap-6 p-4 sm:p-6 lg:p-8 w-full max-w-full overflow-x-clip transition-all duration-300">
 
           {/* API Error Banner */}
           {/* Inference failures already show on their own turn with a working Retry; the banner is for other faults. */}

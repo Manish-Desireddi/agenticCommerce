@@ -7,6 +7,7 @@ from fastapi import APIRouter
 from fastapi.responses import JSONResponse
 from sqlalchemy import text
 from core.config import settings
+from core.free_models import default_model_id
 from core.redis_client import get_async_redis_client
 
 router = APIRouter()
@@ -26,7 +27,8 @@ async def _probe_database() -> Dict[str, Any]:
         if AsyncSessionLocal is None:
             return {"status": "degraded", "error": "Database session not initialized", "latency_ms": 0.0}
         
-        async with asyncio.timeout(3.0):
+        # A reconnect through Supavisor can take 2-4s on Render; only a genuinely stuck database should read as degraded.
+        async with asyncio.timeout(6.0):
             async with AsyncSessionLocal() as session:
                 res = await session.execute(text("SELECT 1"))
                 if res.scalar() != 1:
@@ -110,8 +112,8 @@ async def _run_live_probes(deep: bool = False) -> Dict[str, Any]:
             "daily_cap_inr": settings.transaction_daily_cap_inr
         },
         "inference_params": {
-            "model_id": settings.active_model_id,
-            "default_model": settings.openrouter_default_model,
+            # The model that actually serves requests without a visitor pick (retired or paid ids fall back to the router).
+            "default_model": default_model_id(),
             "temperature": settings.temperature,
             "max_tokens": settings.max_tokens
         },

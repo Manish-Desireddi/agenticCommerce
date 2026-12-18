@@ -187,9 +187,21 @@ def display_name_for(model_id: str) -> str:
     return canonical
 
 
+def is_listed(model_id: Optional[str]) -> bool:
+    """OpenRouter still offers this free model. Unknown (no catalog fetched yet) counts as listed."""
+    if not model_id or not is_free_model_id(model_id):
+        return False
+    canonical = canonical_model_id(model_id)
+    return canonical == ROUTER_MODEL_ID or not _catalog or any(m.id == canonical for m in _catalog)
+
+
+def usable_free_model(model_id: Optional[str]) -> Optional[str]:
+    """The model id if it is free and still listed; a retired id (e.g. a stale env default) gives None."""
+    return canonical_model_id(model_id) if is_listed(model_id) else None
+
+
 def default_model_id() -> str:
-    configured = canonical_model_id(settings.active_model_id)
-    return configured if is_free_model_id(configured) else ROUTER_MODEL_ID
+    return usable_free_model(settings.active_model_id) or ROUTER_MODEL_ID
 
 
 def request_model_or_none() -> Optional[str]:

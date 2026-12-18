@@ -474,13 +474,15 @@ class LLMProvider:
 
         api_key = self._get_api_key(custom_api_key or kwargs.get("api_key"))
         from core.free_models import (
-            FreeModelRateLimited, cooldown_remaining_s, request_model_or_none, require_free_model,
+            ROUTER_MODEL_ID, FreeModelRateLimited, cooldown_remaining_s, is_listed, request_model_or_none,
+            require_free_model, usable_free_model,
         )
         # A visitor's own pick is honoured strictly (no silent substitution), so the model shown in the UI is
         # the model that answered. Without a pick, a short free-only fallback chain protects availability.
-        picked_model = None if model_override else request_model_or_none()
-        # A paid ACTIVE_MODEL_ID left in the environment must not take the app down; the free router serves instead.
-        shared_default = self._active_model_id if is_free_model_id(self._active_model_id) else "openrouter/free"
+        # A pick OpenRouter no longer lists would only 404, so it is treated as no pick.
+        picked_model = None if model_override else usable_free_model(request_model_or_none())
+        # A paid or retired ACTIVE_MODEL_ID left in the environment must not take the app down; the router serves instead.
+        shared_default = usable_free_model(self._active_model_id) or ROUTER_MODEL_ID
         target_model = require_free_model(model_override or picked_model or shared_default)
 
         # Graceful degradation under Tier 1
@@ -490,7 +492,7 @@ class LLMProvider:
                     f"High-tier model required (min_tier={min_tier}), but cost killswitch enforced degradation and allow_degrade=False."
                 )
             if not target_model.endswith(":free") and "8b" not in target_model.lower():
-                target_model = "meta-llama/llama-3.1-8b-instruct:free"
+                target_model = ROUTER_MODEL_ID
 
         if not api_key:
             raise ValueError("No OpenRouter API key provided.")
@@ -499,7 +501,7 @@ class LLMProvider:
             models_to_try = [target_model]
         else:
             # Each extra attempt spends the shared free quota, so the chain is short and free-only.
-            fallbacks = [m for m in self._fallback_chain if m != target_model and is_free_model_id(m)]
+            fallbacks = [m for m in self._fallback_chain if m != target_model and is_listed(m)]
             models_to_try = [target_model] + fallbacks[:MAX_FREE_FALLBACKS]
         if not allow_degrade:
             is_target_low_tier = "8b" in target_model.lower() or ":free" in target_model.lower()

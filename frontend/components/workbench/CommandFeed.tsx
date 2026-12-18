@@ -243,10 +243,15 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
       isFirstRender.current = false;
       return;
     }
-    if (feedCards.length > 1) {
-      feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
-    }
-  }, [feedCards.length]);
+    // Only a query the shopper just started moves the page (restoring a saved session must not). The new question
+    // goes to the top of the screen so its answer reads downward; scrolling to the feed's end dropped the shopper
+    // near the footer once older results had piled up.
+    if (!isLoading) return;
+    const all = document.querySelectorAll<HTMLElement>('#workbench-command-feed [data-turn]');
+    const latest = all[all.length - 1];
+    if (latest) latest.scrollIntoView({ behavior: 'smooth', block: 'start' });
+    else feedEndRef.current?.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  }, [isLoading]);
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -443,7 +448,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
   };
 
   return (
-    <div id="workbench-command-feed" className="blade-card flex flex-col overflow-hidden" style={{ minHeight: 400 }}>
+    <div id="workbench-command-feed" className="blade-card flex flex-col" style={{ minHeight: 400 }}>
       {/* Feed Area */}
       <div className="flex-1 overflow-y-auto p-5 space-y-4">
         {(!turns || turns.length === 0) && feedCards.length === 0 && !isLoading ? (
@@ -469,7 +474,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
               );
 
               return (
-                <div key={turn.turnId} className="space-y-4 my-2">
+                <div key={turn.turnId} data-turn className="space-y-4 my-2 scroll-mt-24">
                   {/* User Prompt Command Bar */}
                   <div className="animate-fade-in my-2">
                     <div className="bg-[#1E1E1E] border border-[#27272A] border-l-2 border-l-[#0052FF] rounded-md px-3.5 py-2.5 flex items-center justify-between gap-3">
@@ -725,8 +730,8 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
         <div ref={feedEndRef} />
       </div>
 
-      {/* Input Form */}
-      <div className="p-4 border-t border-blade-canvas-border bg-blade-canvas-elevated">
+      {/* Input Form: sticks to the bottom of the screen so it stays reachable however long the feed gets */}
+      <div className="sticky bottom-0 z-10 p-4 border-t border-blade-canvas-border bg-blade-canvas-elevated rounded-b-[inherit] pb-[max(1rem,env(safe-area-inset-bottom))]">
         <form onSubmit={handleSubmit} className="flex flex-col sm:flex-row items-stretch sm:items-center gap-2 w-full">
           <input
             type="text"

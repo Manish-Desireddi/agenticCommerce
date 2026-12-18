@@ -60,13 +60,6 @@ def _install(monkeypatch, scripted, timeout_s=1.8):
     return llm
 
 
-def _proposal(price, accepted=False, offers=None, message=MSG):
-    return json.dumps({
-        "accepted": accepted, "unit_price_inr": price, "quantity": 1,
-        "customer_message": message, "offers": offers or [],
-    })
-
-
 def _admin_floor(offer):
     """Reservation floor as seen by a merchant admin (full swarm trace)."""
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": offer}, headers=_headers("merchant_admin", "adm_neg"))
@@ -79,15 +72,15 @@ def costed(seed_product_costs):
     seed_product_costs({PID: 24000.0})
 
 
-def test_llm_counter_is_bounded_and_floor_never_reaches_customer(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("warm-up for admin call"), _proposal(30000.0, accepted=True)])
+def test_offer_above_floor_is_accepted_and_floor_never_reaches_customer(monkeypatch, costed):
+    _install(monkeypatch, [RuntimeError("warm-up for admin call"), MSG])
     floor = _admin_floor(30000.0)
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 30000.0}, headers=_headers())
     assert res.status_code == 200, res.text
     data = res.json()
     assert data["accepted"] is True and data["decision"] == "ACCEPTED"
     assert data["proposed_price"] == 30000.0
-    assert data["reasoning"] == MSG
+    assert data["reasoning"] == MSG and data["reply_by"] == "ai"
     body = json.dumps(data)
     for secret in (f"{floor:.2f}", f"{floor:,.2f}", "24000"):
         assert secret not in body, f"confidential figure {secret} leaked to customer response"
@@ -95,62 +88,69 @@ def test_llm_counter_is_bounded_and_floor_never_reaches_customer(monkeypatch, co
     assert set(data["swarm_trace"]) == {"negotiator"}
 
 
-def test_llm_price_below_floor_is_clamped_in_the_live_response(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("admin"), _proposal(100.0)])
+def test_low_offer_gets_a_code_priced_counter_above_floor(monkeypatch, costed):
+    _install(monkeypatch, [RuntimeError("admin"), MSG])
     floor = _admin_floor(28000.0)
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["proposed_price"] >= floor
-    assert data["accepted"] is False
+    assert floor <= data["proposed_price"] < LIST_PRICE
+    assert data["accepted"] is False and data["price_held"] is False
     assert data["total_bundle_price_inr"] == round(data["proposed_price"] * data["quantity"], 2)
 
 
 def test_sku_without_cost_row_holds_list_price_and_never_calls_llm(monkeypatch):
-    llm = _install(monkeypatch, [_proposal(100.0)])
+    llm = _install(monkeypatch, [MSG])
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": "prod_ele_1918", "unit_offer": 80000.0}, headers=_headers())
     assert res.status_code == 200, res.text
     data = res.json()
     assert data["proposed_price"] == 108990.0
     assert data["accepted"] is False and data["decision"] == "COUNTER_OFFER"
     assert llm.calls == []
-    assert data["total_savings_inr"] == 0.0
+    assert data["total_savings_inr"] == 0.0 and data["price_held"] is True
 
 
-def test_llm_timeout_fails_closed_at_list_price(monkeypatch, costed):
+def test_slow_model_still_returns_the_code_priced_counter(monkeypatch, costed):
     async def slow():
         await asyncio.sleep(1)
-        return _Resp(_proposal(30000.0))
+        return _Resp(MSG)
 
-    _install(monkeypatch, [RuntimeError("admin"), slow], timeout_s=0.05)
+    _install(monkeypatch, [RuntimeError("admin"), slow], timeout_s=0.6)
     floor = _admin_floor(25000.0)
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["proposed_price"] == LIST_PRICE
-    assert data["accepted"] is False
-    assert data["total_savings_inr"] == 0.0
+    assert floor <= data["proposed_price"] < LIST_PRICE
+    assert data["accepted"] is False and data["reply_by"] == "standard"
+    assert data["total_savings_inr"] > 0
 
 
-def test_llm_offers_become_customer_cards_with_bounded_numbers(monkeypatch, costed):
-    offers = [
-        {"kind": "VOLUME_STEP_UP", "unit_price_inr": 100.0, "quantity": 5},
-        {"kind": "TRANCHE_SPLIT", "unit_price_inr": 29000.0, "quantity": 1, "tranche_count": 3},
-    ]
-    _install(monkeypatch, [RuntimeError("admin"), _proposal(29500.0, offers=offers)])
+def test_busy_model_reports_wait_and_keeps_the_counter(monkeypatch, costed):
+    from core.free_models import FreeModelRateLimited
+    _install(monkeypatch, [RuntimeError("admin"), FreeModelRateLimited("z-ai/glm-5.3:free", 7.2)])
+    _admin_floor(25000.0)
+    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
+    data = res.json()
+    assert data["reply_by"] == "standard" and data["ai_model_busy_for_s"] == 7
+    assert data["proposed_price"] < LIST_PRICE
+
+
+def test_code_built_options_become_customer_cards_with_bounded_numbers(monkeypatch, costed):
+    _install(monkeypatch, [RuntimeError("admin"), MSG])
     floor = _admin_floor(20000.0)
     res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
     assert res.status_code == 200, res.text
-    cards = {c["type"]: c for c in res.json()["alternative_solutions"]}
-    assert cards["VOLUME_STEP_UP"]["unit_price_inr"] >= floor
-    assert cards["VOLUME_STEP_UP"]["quantity"] == 5
+    data = res.json()
+    cards = {c["type"]: c for c in data["alternative_solutions"]}
+    assert floor <= cards["VOLUME_STEP_UP"]["unit_price_inr"] < data["proposed_price"]
+    assert cards["VOLUME_STEP_UP"]["quantity"] == 2
     sched = cards["TRANCHE_SPLIT"]["tranche_schedule"]
     assert len(sched) == 3
     assert round(sum(t["amount_inr"] for t in sched), 2) <= 40000.0
 
 
 def test_attempt_cap_blocks_floor_extraction_by_repeated_offers(monkeypatch, costed):
-    _install(monkeypatch, [_proposal(30000.0)])
+    _install(monkeypatch, [MSG])
     counts = {}
 
     class _Pipe:
@@ -192,7 +192,7 @@ def test_attempt_cap_blocks_floor_extraction_by_repeated_offers(monkeypatch, cos
 
 
 def test_attempt_cap_fails_closed_when_redis_is_unreachable_outside_tests(monkeypatch, costed):
-    _install(monkeypatch, [_proposal(30000.0)])
+    _install(monkeypatch, [MSG])
 
     async def no_redis():
         return None
@@ -206,7 +206,7 @@ def test_attempt_cap_fails_closed_when_redis_is_unreachable_outside_tests(monkey
 
 
 def test_internal_failure_is_503_not_a_signed_lease_at_an_invented_floor(monkeypatch, costed):
-    _install(monkeypatch, [_proposal(30000.0)])
+    _install(monkeypatch, [MSG])
     import agents.swarm as swarm
 
     async def boom(self, params):

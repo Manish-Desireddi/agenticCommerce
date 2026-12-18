@@ -79,6 +79,11 @@ export interface NegotiationResult {
   alternativeSolutions?: any[];
   discountMarginPct: number;
   marginLedger?: MarginLedger;
+  /** The listed price applies (no discount for this item or quantity). */
+  priceHeld: boolean;
+  /** 'standard' when the AI model was busy or slow; the price is computed by the store either way. */
+  replyBy: 'ai' | 'standard';
+  aiBusyForS: number | null;
 }
 
 export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = ({
@@ -371,7 +376,8 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
       const counterPrice = Number(data.counter_offer_inr || proposedPrice);
       const totalBundle = counterPrice * effectiveUnits;
       const totalSavings = retailPrice * effectiveUnits - totalBundle;
-      const discountMarginPct = Math.round(((retailPrice - counterPrice) / retailPrice) * 100);
+      const discountMarginPct = Math.round(((retailPrice - counterPrice) / retailPrice) * 1000) / 10;
+      const priceHeld = data.price_held === true || counterPrice >= retailPrice - 0.005;
 
       const result: NegotiationResult = {
         accepted,
@@ -386,13 +392,17 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         alternativeSolutions: data.alternative_solutions,
         discountMarginPct,
         marginLedger: data.margin_ledger,
+        priceHeld,
+        replyBy: data.reply_by === 'ai' ? 'ai' : 'standard',
+        aiBusyForS: typeof data.ai_model_busy_for_s === 'number' ? data.ai_model_busy_for_s : null,
       };
 
       setNegotiationResult(result);
-      setLeaseSecondsLeft(data.lease_seconds_remaining || 600); // 10 minutes default
+      const leaseSeconds = typeof data.expires_at === 'number' ? Math.floor(data.expires_at - Date.now() / 1000) : 0;
+      setLeaseSecondsLeft(leaseSeconds > 0 ? leaseSeconds : 900);
 
       if (accepted) {
-        toast.success(`Deal accepted at ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
+        toast.success(`Offer accepted at ₹${formatINR(counterPrice)} per unit.`);
         if (onDealAccepted) {
           onDealAccepted({
             price: counterPrice,
@@ -403,7 +413,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
           });
         }
       } else {
-        toast.info(`Counter-offer: ₹${formatINR(counterPrice)}/unit (-${discountMarginPct}%).`);
+        toast.info(priceHeld ? 'The listed price applies to this item.' : `Our counter-offer: ₹${formatINR(counterPrice)} per unit (${discountMarginPct}% off).`);
       }
     } catch (err: any) {
       captureException(err, { product_id: product.id, offer: parsedOffer });
@@ -477,7 +487,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
 
       {/* Bounded Controls */}
       <div className="space-y-4 overflow-y-auto flex-1 overscroll-contain pr-1">
-        <ModelStatusLink />
+        <ModelStatusLink newTab />
 
         {/* Bulk Micro-Item Notice */}
         {isMicroItem && (
@@ -710,15 +720,17 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                 )}
                 <span>
                   {negotiationResult.accepted
-                    ? 'Deal accepted!'
-                    : 'Counter-offer ready'}
+                    ? 'Offer accepted'
+                    : negotiationResult.priceHeld
+                      ? 'Listed price applies'
+                      : 'Counter-offer ready'}
                 </span>
               </div>
-              {leaseSecondsLeft !== null && leaseSecondsLeft > 0 && (
+              {!negotiationResult.priceHeld && leaseSecondsLeft !== null && leaseSecondsLeft > 0 && (
                 <div className="flex items-center gap-1 font-mono text-[11px] text-blade-muted">
                   <Clock className="w-3 h-3 text-blade-subtle" />
                   <span>
-                    Price held for: {Math.floor(leaseSecondsLeft / 60)}:
+                    Price reserved for {Math.floor(leaseSecondsLeft / 60)}:
                     {(leaseSecondsLeft % 60).toString().padStart(2, '0')}
                   </span>
                 </div>
@@ -726,9 +738,13 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
             </div>
 
             <div className="text-xs font-mono">
-              Agreed price per unit:{' '}
-              <strong className="text-sm text-white">₹{formatINR(negotiationResult.proposedPrice)}</strong> (
-              <span className="text-emerald-400">-{negotiationResult.discountMarginPct}%</span> off MRP)
+              {negotiationResult.accepted ? 'Agreed price per unit:' : negotiationResult.priceHeld ? 'Price per unit:' : 'Our price per unit:'}{' '}
+              <strong className="text-sm text-white">₹{formatINR(negotiationResult.proposedPrice)}</strong>
+              {negotiationResult.discountMarginPct > 0 && (
+                <>
+                  {' '}(<span className="text-emerald-400">{negotiationResult.discountMarginPct}% off</span> the listed price)
+                </>
+              )}
             </div>
             <div className="text-[11px] font-mono text-blade-muted">
               Total Bundle ({negotiationResult.quantity} units): ₹{formatINR(negotiationResult.totalBundlePrice)} &bull; Total
@@ -759,6 +775,14 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                 <p className="text-blade-secondary leading-relaxed text-[11px] font-sans">
                   {negotiationResult.empatheticAssessment}
                 </p>
+                {negotiationResult.replyBy === 'standard' && !negotiationResult.priceHeld && (
+                  <p className="text-blade-subtle text-[10px] font-sans leading-relaxed">
+                    {negotiationResult.aiBusyForS
+                      ? `Standard reply: your AI model is busy for about ${negotiationResult.aiBusyForS}s.`
+                      : 'Standard reply: your AI model did not answer in time.'}{' '}
+                    The price is the same either way.
+                  </p>
+                )}
               </div>
             )}
 
@@ -923,7 +947,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                     className="w-full min-h-[38px] py-2 px-3 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-[5px] text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                   >
                     <ShoppingBag className="w-3.5 h-3.5" />
-                    Accept Counter-Offer & Add to Cart
+                    {negotiationResult.priceHeld ? 'Add to Cart at Listed Price' : 'Accept Counter-Offer & Add to Cart'}
                   </button>
                   <button
                     type="button"
@@ -934,7 +958,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                     }}
                     className="w-full min-h-[38px] py-2 px-3 bg-blade-surface hover:bg-blade-interactive-surface border border-blade-border text-blade-high-contrast font-medium rounded-[5px] text-xs transition-colors cursor-pointer flex items-center justify-center"
                   >
-                    Propose Another Counter-Offer (Round {Math.min(5, negotiationRound + 1)})
+                    Make Another Offer (Round {Math.min(5, negotiationRound + 1)} of 5)
                   </button>
                 </div>
               )}

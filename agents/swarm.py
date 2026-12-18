@@ -501,7 +501,7 @@ class NegotiatorAgent(BaseAgent):
         super().__init__("Negotiator")
         
     async def handle_propose_price(self, params: Dict[str, Any]):
-        """LLM crafts the deal inside the cost-derived reservation floor; code bounds every number.
+        """Code prices the deal from the cost-derived reservation floor; the AI model only writes the reply.
         Floor comes from MarginOptimizerAgent (real unit cost) - never from tool arguments."""
         from agents.deal_negotiator import get_deal_negotiator
         from services.negotiation_guardrails import DealContext, ReservationFloor
@@ -603,6 +603,7 @@ class NegotiatorAgent(BaseAgent):
             "deal_source": deal.source,
             "deal_failure": deal.failure,
             "deal_overrides": deal.overrides,
+            "wording_retry_after_s": deal.retry_after_s,
             "hold_reason": floor.hold_reason,
             "_timings_ms": {"state": round(state_ms), "craft": round((time.perf_counter() - t_craft) * 1000.0), "llm": round(deal.latency_ms), **{f"llm_{k}": round(v) for k, v in deal.stage_ms.items()}},
             "prompt_version_tag": nego_version_tag

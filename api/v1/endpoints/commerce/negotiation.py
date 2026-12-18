@@ -28,7 +28,7 @@ MAX_NEGOTIATION_ATTEMPTS_PER_HOUR = 12  # per user per item; blocks floor-extrac
 _FLOOR_REVEALING_KEYS = frozenset({
     "reservation_price", "reservation_price_inr", "statutory_floor", "statutory_floor_inr", "target_floor",
     "target_floor_inr", "unit_cogs_inr", "cogs_ratio", "recommended_price", "max_discount_pct", "hold_reason",
-    "deal_overrides", "deal_failure",
+    "deal_overrides", "deal_failure", "wording_retry_after_s",
 })
 
 
@@ -600,6 +600,13 @@ async def negotiate_price(
             "deal_token": deal_token,
             "signature": signature,
             "expires_at": expires_at,
+            # Who wrote the reply. The price never depends on it: "standard" means the model was busy or slow.
+            "reply_by": "ai" if result.get("deal_source") == "LLM" else "standard",
+            "ai_model_busy_for_s": (
+                max(1, round(float(result["wording_retry_after_s"])))
+                if result.get("wording_retry_after_s") is not None else None
+            ),
+            "price_held": proposed_price >= orig_price - 0.005,
             "swarm_trace": _public_swarm_trace(caller, margin_res, critic_res, result),
             "result": _public_negotiation_result(result)
         }

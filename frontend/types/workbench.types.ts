@@ -147,6 +147,8 @@ export interface Product {
   rrf_score?: number;
   negotiated_price_inr?: number;
   negotiation_lease_id?: string;
+  /** Suggested to go with the searched item rather than matched to the query. */
+  is_cross_sell?: boolean;
 }
 
 export interface CartItem extends Product {

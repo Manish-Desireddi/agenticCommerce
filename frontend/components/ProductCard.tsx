@@ -35,6 +35,7 @@ function ProductConfidenceBadges({
 }) {
   const showMatchBadge = Boolean(
     hasActiveSearchQuery !== false &&
+    !product.is_cross_sell &&
     typeof product.similarity_score === 'number' &&
     product.similarity_score > 0
   );
@@ -48,6 +49,12 @@ function ProductConfidenceBadges({
         {product.brand && (
           <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#1E1E1E] text-[#FAFAFA] border border-[#27272A] font-mono">
             {product.brand}
+          </span>
+        )}
+        {product.is_cross_sell && (
+          <span className="text-[10px] font-semibold px-2 py-0.5 rounded-[4px] bg-[#0A0A0A] text-emerald-400 border border-[#27272A] flex items-center gap-1">
+            <Layers className="w-3.5 h-3.5" />
+            Goes well with it
           </span>
         )}
         {showMatchBadge && (
@@ -210,16 +217,17 @@ export const ProductCard: React.FC<ProductCardProps> = ({
         </button>
 
         {/* Tier 2: Add to Cart + Negotiate with equal h-9 geometry */}
-        <div className={`grid ${isNegotiable && onAddToCart ? 'grid-cols-2' : 'grid-cols-1'} gap-2 mt-2`}>
+        {/* Wraps to one button per row when the card is too narrow for both labels, instead of truncating them */}
+        <div className="flex flex-wrap gap-2 mt-2 [&>button]:flex-1 [&>button]:basis-[7.5rem]">
           {onAddToCart && (
             <button
               aria-label="Add to cart"
               onClick={handleAddToCart}
               disabled={isLoading || !product.in_stock}
-              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <ShoppingBag className="w-3.5 h-3.5 text-[#71717A]" />
-              <span className="truncate">Add to Cart</span>
+              <span>Add to cart</span>
             </button>
           )}
           {isPerishable ? (
@@ -244,17 +252,18 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                   if (res.ok) {
                     toast.success(`Subscribed: ${product.title} (10% off, delivered every 7 days)`);
                   } else {
-                    toast.success(`Subscribed: ${product.title} (10% off every delivery)`);
+                    const body = await res.json().catch(() => null);
+                    toast.error(body?.detail ? String(body.detail) : 'Could not start the subscription. Please try again.');
                   }
                 } catch {
-                  toast.success(`Subscribed: 10% off ${product.title}`);
+                  toast.error('Could not start the subscription. Check your connection and try again.');
                 }
               }}
               disabled={isLoading}
-              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <CalendarClock className="w-3.5 h-3.5 text-[#0052FF]" />
-              <span className="truncate">Subscribe (-10%)</span>
+              <span>Subscribe, 10% off</span>
             </button>
           ) : isNegotiable ? (
             <button
@@ -265,10 +274,10 @@ export const ProductCard: React.FC<ProductCardProps> = ({
                 setIsNegotiatorOpen(true);
               }}
               disabled={isLoading}
-              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap truncate"
+              className="h-11 sm:h-9 w-full py-0 px-2.5 rounded-md bg-[#1E1E1E] hover:bg-[#262626] text-[#FAFAFA] border border-[#27272A] hover:border-[#0052FF] transition-all active:scale-95 flex items-center justify-center gap-1.5 text-xs font-semibold font-sans cursor-pointer disabled:opacity-50 whitespace-nowrap"
             >
               <Sliders className="w-3.5 h-3.5 text-[#0052FF]" />
-              <span className="truncate">Negotiate</span>
+              <span>Make an offer</span>
             </button>
           ) : null}
         </div>

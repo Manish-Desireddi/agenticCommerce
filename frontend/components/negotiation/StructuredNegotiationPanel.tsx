@@ -200,13 +200,13 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
   const boundaryWarning = useMemo(() => {
     if (parsedOffer === null) return null;
     if (parsedOffer >= retailPrice) {
-      return `Offer must be below the retail MRP of ₹${formatINR(retailPrice)}.`;
+      return `Offer must be below the listed price of ₹${formatINR(retailPrice)}.`;
     }
     if (parsedOffer < floorGuardrail) {
       return `Offer is below the acceptable negotiable range for this item.`;
     }
     if (parsedOffer > ceilingGuardrail) {
-      return `Offer must be lower than the retail price of ₹${formatINR(retailPrice)} (99% MRP ceiling).`;
+      return `Offer must be lower than the listed price of ₹${formatINR(retailPrice)} (at most 99% of it).`;
     }
     return null;
   }, [parsedOffer, floorGuardrail, ceilingGuardrail, retailPrice]);
@@ -332,7 +332,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
       return;
     }
     if (parsedOffer > ceilingGuardrail) {
-      setValidationError(`Offer must be lower than the retail price of ₹${formatINR(retailPrice)} (99% MRP ceiling).`);
+      setValidationError(`Offer must be lower than the retail price of ₹${formatINR(retailPrice)} (at most 99% of it).`);
       return;
     }
 
@@ -478,7 +478,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         <div className="min-w-0 pr-3">
           <div className="text-xs font-bold text-blade-high-contrast truncate">{product.title}</div>
           <div className="text-[11px] font-mono text-blade-muted mt-0.5">
-            List MRP: <span className="font-bold text-blade-high-contrast">₹{formatINR(retailPrice)}</span> &bull; In stock:{' '}
+            Listed price: <span className="font-bold text-blade-high-contrast">₹{formatINR(retailPrice)}</span> &bull; In stock:{' '}
             <span className="font-bold text-blade-high-contrast">{maxStock} units</span>
           </div>
         </div>
@@ -497,7 +497,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
           <div className="p-2.5 bg-[#0035A8] border border-[#2563EB] rounded-[6px] text-xs flex items-center gap-2 text-[#DBEAFE] font-sans">
             <Info className="w-4 h-4 text-blue-400 shrink-0" />
             <span>
-              Minimum bulk volume ({minRequiredUnits} units, bundle ≥ ₹1,000) has been pre-selected for sub-₹1,000 negotiation.
+              Items under ₹1,000 can be negotiated in bulk only, so we set the quantity to {minRequiredUnits} (₹1,000 or more in total).
             </span>
           </div>
         )}
@@ -675,7 +675,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
           ) : (
             <>
               <div className="flex justify-between text-blade-muted">
-                <span>List Subtotal ({calculations.validUnits} units)</span>
+                <span>Listed total ({calculations.validUnits} {calculations.validUnits === 1 ? 'unit' : 'units'})</span>
                 <span>₹{formatINR(calculations.listSubtotal)}</span>
               </div>
               <div className="flex justify-between text-blade-muted">
@@ -690,7 +690,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
               </div>
               {calculations.isZeroOrNegativeSavings && (
                 <div className="text-[11px] font-sans text-amber-400 pt-0.5">
-                  Offer must be below retail MRP
+                  Offer must be below the listed price
                 </div>
               )}
             </>
@@ -750,8 +750,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
               )}
             </div>
             <div className="text-[11px] font-mono text-blade-muted">
-              Total Bundle ({negotiationResult.quantity} units): ₹{formatINR(negotiationResult.totalBundlePrice)} &bull; Total
-              Savings: ₹{formatINR(negotiationResult.totalSavings)}
+              Total for {negotiationResult.quantity} {negotiationResult.quantity === 1 ? 'unit' : 'units'}: ₹{formatINR(negotiationResult.totalBundlePrice)} &bull; You save ₹{formatINR(negotiationResult.totalSavings)}
             </div>
 
             {/* 4-Line Mathematical Margin & Concession Ledger Breakdown */}
@@ -825,7 +824,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                           className="min-h-[38px] w-full py-2 px-3 rounded bg-blade-interactive-surface hover:bg-blade-surface border border-blade-border text-blade-high-contrast text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <Plus className="w-3.5 h-3.5 text-[#0052FF]" />
-                          Apply Volume Tier ({alt.quantity} Units @ ₹{formatINR(alt.unit_price_inr)})
+                          Buy {alt.quantity} at ₹{formatINR(alt.unit_price_inr)} each
                         </button>
                       )}
 
@@ -905,7 +904,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                           className="min-h-[38px] w-full py-2 px-3 rounded bg-blade-interactive-surface hover:bg-blade-surface border border-blade-border text-blade-high-contrast text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <CreditCard className="w-3.5 h-3.5 text-emerald-400" />
-                          Pay in 3 parts (Pay ₹{formatINR(alt.pay_today_inr)} Today)
+                          Pay ₹{formatINR(alt.pay_today_inr)} today, rest in 2 parts
                         </button>
                       )}
 
@@ -923,7 +922,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                           className="min-h-[38px] w-full py-2 px-3 rounded bg-blade-interactive-surface hover:bg-blade-surface border border-blade-border text-blade-high-contrast text-xs font-semibold flex items-center justify-center gap-1.5 cursor-pointer transition-colors"
                         >
                           <ExternalLink className="w-3.5 h-3.5 text-[#0052FF]" />
-                          View In-Budget Item (₹{formatINR(alt.price_inr)})
+                          View this item (₹{formatINR(alt.price_inr)})
                         </button>
                       )}
                     </div>
@@ -940,7 +939,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                   className="w-full min-h-[38px] py-2 px-3 bg-emerald-700 hover:bg-emerald-600 text-white font-bold rounded-[5px] text-xs transition-colors flex items-center justify-center gap-1.5 cursor-pointer"
                 >
                   <ShoppingBag className="w-3.5 h-3.5" />
-                  Apply Negotiated Deal to Cart
+                  Add to cart at this price
                 </button>
               ) : (
                 <div className="flex flex-col gap-2">

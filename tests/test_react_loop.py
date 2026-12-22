@@ -325,7 +325,7 @@ async def test_execution_graph_is_built_from_the_tools_actually_called():
 
 
 async def test_checkpoints_are_saved_per_tool_step_and_resume_continues_numbering():
-    store = FakeCheckpoints(resume={"step": 2, "memory": [{"agent_action_str": "earlier", "observation": "earlier result"}], "react_trace": [{"step": 1, "action": "rag_search", "status": "completed"}, {"step": 2, "action": "rag_search", "status": "completed"}]})
+    store = FakeCheckpoints(resume={"step": 2, "user_id": "u_verified", "memory": [{"agent_action_str": "earlier", "observation": "earlier result"}], "react_trace": [{"step": 1, "action": "rag_search", "status": "completed"}, {"step": 2, "action": "rag_search", "status": "completed"}]})
     llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final(GROUNDED, [])])
     res = await _loop(llm, checkpoints=store).execute(_task())
     assert store.saved and store.saved[0]["step"] == 3
@@ -436,7 +436,7 @@ async def test_resumed_run_keeps_its_evidence_so_a_grounded_answer_is_accepted()
     await _loop(llm1, checkpoints=first, max_steps=2).execute(_task())
     saved = first.saved[-1]["state"]
     assert saved["tool_calls"] == 1 and saved["evidence_texts"] and "p1" in saved["evidence_ids"]
-    resume = {**saved, "step": first.saved[-1]["step"]}
+    resume = {**saved, "step": first.saved[-1]["step"], "user_id": first.saved[-1]["user_id"]}
     llm2 = ScriptedLLM([_final(GROUNDED, [{"span": "Titan Monitor", "source_id": "p1"}])])
     res = await _loop(llm2, checkpoints=FakeCheckpoints(resume=resume)).execute(_task())
     assert res.status == "success"

@@ -78,9 +78,11 @@ async def commerce_chat(
         order_id = triage.extracted_parameters.get("order_id") if triage.extracted_parameters else None
         if order_id:
             from database.models import AsyncSessionLocal, OrderRecord
-            from sqlalchemy import select
+            from sqlalchemy import func, select
             async with AsyncSessionLocal() as db:
-                result = await db.execute(select(OrderRecord).where(OrderRecord.order_id == order_id))
+                # Scoped to the caller: someone else's order id reads exactly like one that does not exist.
+                result = await db.execute(select(OrderRecord).where(
+                    func.lower(OrderRecord.order_id) == str(order_id).lower(), OrderRecord.user_id == uid))
                 ord_rec = result.scalars().first()
                 if ord_rec:
                     amt = float(ord_rec.total_amount_inr or ord_rec.amount_inr or 0.0)
@@ -88,13 +90,13 @@ async def commerce_chat(
                         "task_id": f"s1_{abs(hash(req.query)) % 1000000}",
                         "status": "success",
                         "output": {
-                            "agent_explanation": f"Order {ord_rec.order_id} is currently {ord_rec.order_status}. Total: ₹{amt:,.2f} with {ord_rec.items_count or 1} item(s). Created at {ord_rec.created_at}.",
+                            "agent_explanation": f"Order {ord_rec.order_id}: payment {ord_rec.status}, delivery {ord_rec.delivery_status}. Total: ₹{amt:,.2f} for {ord_rec.quantity or 1} item(s).",
                             "order_telemetry": {
                                 "order_id": ord_rec.order_id,
-                                "status": ord_rec.order_status,
+                                "status": ord_rec.delivery_status or ord_rec.status,
                                 "amount_inr": amt,
-                                "items_count": ord_rec.items_count or 1,
-                                "created_at": str(ord_rec.created_at) if ord_rec.created_at else None,
+                                "items_count": ord_rec.quantity or 1,
+                                "created_at": ord_rec.order_date.isoformat() if ord_rec.order_date else None,
                                 "tax_invoice_available": True
                             },
                             "recommendations": [],
@@ -239,7 +241,8 @@ async def commerce_chat(
         log_debug_telemetry("chat_profile_hydration_note", {"error": type(exc).__name__})
     from core.react_loop import react_loop
     task = AgentTask(
-        task_id=f"comm_{abs(hash(req.query)) % 1000000}",
+        # Unique per request: an id derived from the text would resume another shopper's saved run of the same question.
+        task_id=f"comm_{uuid.uuid4().hex}",
         instruction=req.query,
         parameters={
             "action": req.action,
@@ -419,17 +422,17 @@ async def commerce_chat(
                 from database.models import OrderRecord, AsyncSessionLocal
                 from sqlalchemy import select
                 async with AsyncSessionLocal() as ord_db:
-                    stmt_ord = select(OrderRecord).where(OrderRecord.order_id == found_oid)
+                    stmt_ord = select(OrderRecord).where(OrderRecord.order_id == found_oid, OrderRecord.user_id == uid)
                     res_ord = await ord_db.execute(stmt_ord)
                     found_rec = res_ord.scalars().first()
                     if found_rec:
                         amt = float(found_rec.total_amount_inr or found_rec.amount_inr or 0.0)
                         result.output["order_telemetry"] = {
                             "order_id": found_rec.order_id,
-                            "status": found_rec.order_status or "CONFIRMED",
+                            "status": found_rec.delivery_status or found_rec.status,
                             "amount_inr": amt,
-                            "items_count": found_rec.items_count or 1,
-                            "created_at": str(found_rec.created_at) if found_rec.created_at else None,
+                            "items_count": found_rec.quantity or 1,
+                            "created_at": found_rec.order_date.isoformat() if found_rec.order_date else None,
                             "tax_invoice_available": True
                         }
             except Exception as ord_err:

@@ -108,6 +108,7 @@ class DbCheckpointStore:
         data = json.loads(rec.state_json) if isinstance(rec.state_json, str) else rec.state_json
         data = dict(data or {})
         data["step"] = rec.step
+        data["user_id"] = rec.user_id
         return data
 
     async def save(self, task_id: str, user_id: str, step: int, state: Dict[str, Any]) -> None:
@@ -327,6 +328,10 @@ class UnifiedReActLoop(BaseAgent):
         resumed = 0
         try:
             ckpt = await self._store().load(task.task_id)
+            # A checkpoint holds the owner's tool results (orders, addresses), so it resumes only for that owner.
+            if ckpt and str(ckpt.get("user_id") or "") != user_id:
+                log_debug_telemetry("react_checkpoint_owner_mismatch", {"task_id": task.task_id})
+                ckpt = None
             if ckpt:
                 resumed = int(ckpt.get("step") or 0)
                 resumed_state = ckpt

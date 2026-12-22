@@ -43,6 +43,70 @@ async def _load_catalog_vocabulary(db) -> frozenset:
     return _catalog_vocab["words"]
 
 
+def _dedupe_variants(items: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
+    """Keep one listing per base model; colour and size variants of the same product collapse to the first."""
+    kept: List[Dict[str, Any]] = []
+    seen = set()
+    for r in items:
+        title_clean = re.sub(r'\b(size\s+[a-z0-9]+|\b(s|m|l|xl|xxl|28|30|32|34|36|38|40|42)\b)', '', r["title"], flags=re.IGNORECASE)
+        base_key = re.sub(r'\s+', ' ', re.sub(r'\(.*?\)', '', title_clean).split(" - ")[0].strip().lower())
+        if base_key in seen:
+            continue
+        seen.add(base_key)
+        kept.append(r)
+        if len(kept) >= limit:
+            break
+    return kept
+
+
+# Categories that go with an item from the key category (a charger with earbuds, bread with milk).
+_CROSS_SELL_CATEGORIES: Dict[str, Tuple[str, ...]] = {
+    "Electronics": ("Power",),
+    "Wearables": ("Power",),
+    "Power": ("Electronics", "Wearables"),
+    "Dairy": ("Bakery",),
+    "Bakery": ("Dairy",),
+    "Apparel": (),  # pairs within the same brand only (denim with a tee), handled by the brand clause
+}
+_GARMENT_WORDS = ("jeans", "denim", "trouser", "chino", "shirt", "tee", "t-shirt", "polo", "jacket", "hoodie",
+                  "sweatshirt", "kurta", "shorts", "dress", "skirt", "blazer", "sweater")
+
+
+def _garment_word(title: str) -> Optional[str]:
+    """The garment type in an apparel title, so a same-brand pairing is a different garment (denim -> tee)."""
+    lowered = title.lower()
+    return next((w for w in _GARMENT_WORDS if re.search(rf"\b{re.escape(w)}\b", lowered)), None)
+
+
+_CROSS_SELL_MIN_SIM = 0.1  # a charger and earbuds are related but not near-synonyms
+
+
+async def keep_search_warm(initial_delay_s: float = 20.0) -> None:
+    """Load the embedding model and catalog vocabulary off the request path. Boot skips both to stay small; without
+    this the first search after every deploy or spin-down paid for them (model load 10-35s, vocabulary ~4s)."""
+    import asyncio
+    await asyncio.sleep(initial_delay_s)
+    try:
+        from retrieval.embeddings import embedding_engine
+        await asyncio.to_thread(embedding_engine._cloud_encode_uncached, ["search warm-up"])
+    except asyncio.CancelledError:
+        raise
+    except Exception as exc:
+        log_debug_telemetry("search_warmup_embedding_note", {"error": type(exc).__name__})
+    while True:
+        try:
+            from database.models import AsyncSessionLocal
+            if AsyncSessionLocal is not None:
+                _catalog_vocab["loaded_at"] = 0.0  # force a reload so the cached copy never expires under a shopper
+                async with AsyncSessionLocal() as db:
+                    await _load_catalog_vocabulary(db)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            log_debug_telemetry("search_warmup_vocab_note", {"error": type(exc).__name__})
+        await asyncio.sleep(max(60.0, _VOCAB_TTL_SECONDS - 120.0))
+
+
 def find_unmatched_terms(subject: str, vocabulary: frozenset) -> List[str]:
     """Subject words the catalog has never heard of. Near-misses (typos, plurals) count as matched."""
     import difflib
@@ -280,7 +344,7 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                             "specs": meta.get("specs", {}),
                             "return_policy": meta.get("return_policy") or meta.get("policy"),
                             "brand": meta.get("brand"),
-                            "rating": meta.get("rating", 4.7),
+                            "rating": meta.get("rating"),
                         })
 
                     # "cheap" queries rank by relevance first, then show the lowest prices among relevant hits;
@@ -290,27 +354,42 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
 
                     # Cross-sell discovery: Pair top 4 primary items + 2 complementary items
                     if include_cross_sell and recs:
-                        primary_recs = recs[:4]
+                        # Distinct models first (colour and size variants collapse), leaving room for two pairings.
+                        primary_recs = _dedupe_variants(recs, max(1, limit - 2))
                         primary_ids = [r["id"] for r in primary_recs]
                         try:
-                            brand_filter = brand_pattern or (f"%{primary_recs[0].get('brand')}%" if primary_recs[0].get("brand") else None)
+                            primary_cat = str(primary_recs[0].get("category") or "")
+                            complements = _CROSS_SELL_CATEGORIES.get(primary_cat, ())
+                            # Titles start with the brand ("Noise Buds ...", "boAt Airdopes ..."); a substring match would
+                            # also catch "Sony ... Noise Cancelling".
+                            brand_name = (brand_pattern or "").strip("%") or str(primary_recs[0].get("brand") or "").lower()
+                            brand_filter = f"{brand_name}%" if brand_name else None
+                            # Same brand in a different product line, or a category that goes with the item; never
+                            # the same kind of product again, and never a weak semantic match dressed up as a pairing.
                             sql_cross = text("""
                                 SELECT id, sku, title, category, price_inr, description, in_stock, stock_quantity, metadata,
                                        (1 - (embedding <=> CAST(:vec AS vector))) as dense_sim
                                 FROM public.products
                                 WHERE in_stock = true
-                                  AND id NOT IN :exclude_ids
+                                  AND id <> ALL(CAST(:exclude_ids AS text[]))
                                   AND (
-                                      (CAST(:brand_pattern AS text) IS NOT NULL AND LOWER(title) LIKE CAST(:brand_pattern AS text) AND (LOWER(title) LIKE '%tee%' OR LOWER(title) LIKE '%jacket%' OR LOWER(title) LIKE '%shirt%' OR LOWER(category) != 'apparel'))
-                                      OR (LOWER(category) IN ('Apparel', 'Wearables', 'Power'))
+                                      category = ANY(CAST(:complements AS text[]))
+                                      OR (CAST(:brand_pattern AS text) IS NOT NULL AND LOWER(title) LIKE CAST(:brand_pattern AS text)
+                                          AND (category <> CAST(:primary_cat AS text)
+                                               OR (CAST(:garment AS text) IS NOT NULL AND LOWER(title) NOT LIKE '%' || CAST(:garment AS text) || '%')))
                                   )
-                                ORDER BY in_stock DESC, (1 - (embedding <=> CAST(:vec AS vector))) DESC
+                                  AND (1 - (embedding <=> CAST(:vec AS vector))) > :min_sim
+                                ORDER BY (1 - (embedding <=> CAST(:vec AS vector))) DESC
                                 LIMIT 2
                             """)
                             res_cross = await db.execute(sql_cross, {
                                 "vec": vec_str,
-                                "exclude_ids": tuple(primary_ids),
-                                "brand_pattern": brand_filter
+                                "exclude_ids": [str(i) for i in primary_ids],
+                                "brand_pattern": brand_filter,
+                                "complements": list(complements),
+                                "primary_cat": primary_cat,
+                                "garment": _garment_word(str(primary_recs[0].get("title") or "")) if primary_cat == "Apparel" else None,
+                                "min_sim": _CROSS_SELL_MIN_SIM,
                             })
                             cross_rows = res_cross.mappings().all()
                             cross_recs = []
@@ -331,16 +410,14 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                                     "price_inr": float(cr["price_inr"]),
                                     "description": cr.get("description") or "",
                                     "in_stock": cr.get("in_stock", True),
-                                    "stock_quantity": cr.get("stock_quantity", 10),
-                                    "similarity_score": round(max(0.70, c_dense), 3),
-                                    "match_percentage": round(max(0.70, c_dense) * 100.0, 1),
+                                    "stock_quantity": cr.get("stock_quantity"),
+                                    "similarity_score": round(c_dense, 3),
+                                    "match_percentage": round(c_dense * 100.0, 1),
                                     "dense_similarity": round(c_dense, 3),
-                                    "lexical_overlap": 0.6,
-                                    "rerank_delta": 0.05,
                                     "specs": c_meta.get("specs", {}),
                                     "return_policy": c_meta.get("return_policy") or c_meta.get("policy"),
                                     "brand": c_meta.get("brand"),
-                                    "rating": c_meta.get("rating", 4.7),
+                                    "rating": c_meta.get("rating"),
                                     "is_cross_sell": True
                                 })
                             recs = primary_recs + cross_recs
@@ -391,21 +468,10 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                             "specs": meta.get("specs", {}),
                             "return_policy": meta.get("return_policy") or meta.get("policy"),
                             "brand": meta.get("brand"),
-                            "rating": meta.get("rating", 4.7),
+                            "rating": meta.get("rating"),
                         })
             # Base-model variant deduplication across top recommendations
-            deduped_recs = []
-            seen_base_models = set()
-            for r in recs:
-                title_clean = re.sub(r'\b(size\s+[a-z0-9]+|\b(s|m|l|xl|xxl|28|30|32|34|36|38|40|42)\b)', '', r["title"], flags=re.IGNORECASE)
-                base_key = re.sub(r'\(.*?\)', '', title_clean).split(" - ")[0].strip().lower()
-                base_key = re.sub(r'\s+', ' ', base_key)
-                if base_key not in seen_base_models:
-                    seen_base_models.add(base_key)
-                    deduped_recs.append(r)
-                if len(deduped_recs) >= limit:
-                    break
-            recs = deduped_recs[:limit]
+            recs = _dedupe_variants(recs, limit)
             used_postgres = True
     except Exception as pg_err:
         used_postgres = False
@@ -447,7 +513,7 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                 "specs": meta.get("specs", {}),
                 "return_policy": meta.get("return_policy") or meta.get("policy"),
                 "brand": meta.get("brand"),
-                "rating": meta.get("rating", 4.7),
+                "rating": meta.get("rating"),
             })
 
     if not used_postgres and not recs and AsyncSessionLocal is not None:
@@ -494,7 +560,7 @@ async def execute_facet_hybrid_retrieval(query: str, session_id: Optional[str] =
                             "specs": meta.get("specs", {}),
                             "return_policy": meta.get("return_policy") or meta.get("policy"),
                             "brand": meta.get("brand"),
-                            "rating": meta.get("rating", 4.7),
+                            "rating": meta.get("rating"),
                         }))
                 scored_sqlite.sort(key=lambda x: x[0], reverse=True)
                 for _, p_dict in scored_sqlite[:limit]:

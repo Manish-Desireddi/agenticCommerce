@@ -3,7 +3,8 @@ import re
 import time
 import uuid
 import datetime
-from fastapi import APIRouter, Depends
+import asyncio as _asyncio
+from fastapi import APIRouter, Depends, Response
 from core.telemetry import log_debug_telemetry
 from agents.base import AgentTask
 from api.rate_limiter import check_rate_limit
@@ -13,6 +14,7 @@ from core.security import (
 )
 
 from core.telemetry import logger
+from api.v1.endpoints.resolution import aget_user_openrouter_api_key
 from .schemas import CommerceChatRequest
 from .facet_retrieval import execute_facet_hybrid_retrieval, strip_command_meta_words
 
@@ -22,13 +24,20 @@ router = APIRouter()
 @router.post("/chat", summary="Agentic Commerce Natural Language Chat")
 async def commerce_chat(
     req: CommerceChatRequest,
+    response: Response,
     _rate: None = Depends(check_rate_limit),
     identity: AuthenticatedIdentity = Depends(get_verified_caller)
 ):
     fast_path_start = time.perf_counter()
+    from .negotiation import _StageTimer
+    timer = _StageTimer()
+    response.headers["Timing-Allow-Origin"] = "*"
     uid = identity.user_id if identity and identity.user_id else "usr_shopper"
     from core.memory import memory_coordinator
-    shopper_profile = await memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id)
+    # Hydration warms the shopper's memory for the agent path but nothing on the fast path reads it, so it runs
+    # alongside retrieval instead of in front of it (1-2s per search on Render).
+    profile_task = _asyncio.create_task(memory_coordinator.hydrate_shopper_profile(user_id=uid, session_id=req.session_id))
+    profile_task.add_done_callback(lambda t: t.cancelled() or t.exception())
 
     from retrieval.embeddings import extract_query_facets
     facets = extract_query_facets(req.query)
@@ -41,6 +50,7 @@ async def commerce_chat(
         "conversation_history": req.conversation_history or req.prior_turns
     }
     triage = system_one_router.triage(req.query, session_context=session_ctx)
+    timer.mark("triage")
 
     if triage.route == TriageRoute.DIRECT_CACHE:
         return {
@@ -118,6 +128,7 @@ async def commerce_chat(
         stripped_q = strip_command_meta_words(req.query)
         effective_search_q = stripped_q if stripped_q else req.query
         recs, parsed_facets, is_refused = await execute_facet_hybrid_retrieval(req.query, session_id=req.session_id, limit=6)
+        timer.mark("retrieval")
         if not recs and not is_refused:
             recs = chroma_catalog_store.query_inventory(query=effective_search_q, top_k=6, min_confidence=0.35, max_price_inr=max_price_inr)
             if max_price_inr is not None:
@@ -209,6 +220,8 @@ async def commerce_chat(
             out_payload["checkout"] = checkout_preview
             out_payload["checkout_preview"] = checkout_preview
 
+        timer.mark("compose")
+        response.headers["Server-Timing"] = timer.header()
         return {
             "task_id": f"s1_{abs(hash(req.query)) % 1000000}",
             "status": "success",
@@ -219,6 +232,10 @@ async def commerce_chat(
             "citations": [r.get("id") or r.get("sku") for r in recs if r.get("id") or r.get("sku")]
         }
 
+    try:
+        await profile_task
+    except Exception as exc:
+        log_debug_telemetry("chat_profile_hydration_note", {"error": type(exc).__name__})
     from core.react_loop import react_loop
     task = AgentTask(
         task_id=f"comm_{abs(hash(req.query)) % 1000000}",
@@ -233,7 +250,9 @@ async def commerce_chat(
             "phone": identity.phone,
             "customer_id": identity.sub,
             "customer_tier": identity.tier,
-            "claims": identity.to_context()
+            "claims": identity.to_context(),
+            # A shopper's own saved key spends their own free quota instead of the shared one.
+            "openrouter_api_key": await aget_user_openrouter_api_key(identity),
         }
     )
     try:
@@ -264,8 +283,18 @@ async def commerce_chat(
         except Exception:
             pass
         refused = len(fallback_items) == 0
+        from core.free_models import FreeModelRateLimited
+        busy_s = max(1, round(exc.retry_after_s)) if isinstance(exc, FreeModelRateLimited) else None
+        if busy_s is not None and not refused:
+            explanation = (f"Your AI model is busy right now (free-tier request limit, about {busy_s}s), so these are "
+                           "catalog matches without its summary. Try again shortly or pick another model in Settings.")
+        elif not refused:
+            explanation = "I found these relevant matching products in our verified catalog for your request."
+        else:
+            explanation = f"No products matched '{req.query}'."
         fallback_out = {
-            "agent_explanation": "I found these relevant matching products in our verified catalog for your request." if not refused else f"No verified catalog items matched '{req.query}'. Out-of-catalog request.",
+            "agent_explanation": explanation,
+            "ai_model_busy_for_s": busy_s,
             "recommendations": fallback_items,
             "refused_out_of_catalog": refused,
             "system_one_triaged": False,

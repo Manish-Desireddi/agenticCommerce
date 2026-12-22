@@ -1,7 +1,7 @@
 """Commerce API: negotiation."""
 import asyncio
 import time
-from typing import Any, Dict, List, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from core.config import settings
 from core.telemetry import log_debug_telemetry
@@ -121,6 +121,14 @@ async def _query_alternative_skus(product: Dict[str, Any], product_id: str, targ
     except Exception as alt_err:
         log_debug_telemetry("alternative_skus_query_note", {"error": type(alt_err).__name__})
         return []
+
+
+async def _shopper_api_key(caller: AuthenticatedIdentity) -> Optional[str]:
+    from api.v1.endpoints.resolution import aget_user_openrouter_api_key
+    try:
+        return await aget_user_openrouter_api_key(caller)
+    except Exception:
+        return None
 
 
 class _StageTimer:
@@ -305,6 +313,8 @@ async def negotiate_price(
             "round": round_num,
             "buyer_message": req.buyer_message or "",
             "shopper_profile": shopper_profile,
+            # A shopper's own saved key spends their own free quota instead of the shared one.
+            "custom_api_key": await _shopper_api_key(caller),
             "alternatives": [
                 {"id": str(a["id"]), "title": str(a["title"]), "price_inr": float(a["price_inr"])}
                 for a in alt_skus
@@ -367,10 +377,10 @@ async def negotiate_price(
             "negotiated_unit_price_inr": proposed_price,
             "effective_discount_pct": savings_pct,
             "breakdown_lines": [
-                f"Catalog MRP: ₹{orig_price:,.2f}",
-                (f"Round {round_num} price: ₹{proposed_price:,.2f} per unit ({savings_pct:.1f}% off)"
-                 if proposed_price < orig_price else "Price held at MRP for this item"),
-                f"Quantity: {quantity} · Loyalty tier: {calculated_tier}",
+                f"Listed price: ₹{orig_price:,.2f}",
+                (f"Offer round {round_num} of 5: ₹{proposed_price:,.2f} per unit ({savings_pct:.1f}% off)"
+                 if proposed_price < orig_price else "This item is sold at its listed price"),
+                f"Quantity: {quantity} · Membership level: {calculated_tier.title()}",
             ],
         }
 

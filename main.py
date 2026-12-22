@@ -106,9 +106,13 @@ async def lifespan(app: FastAPI):
     # Start Keep-Alive Warm-State Background Daemon
     keep_alive_task = asyncio.create_task(_keep_render_awake())
     db_warm_task = None
+    search_warm_task = None
     if is_postgres:
         from database.models import keep_pool_warm
         db_warm_task = asyncio.create_task(keep_pool_warm())
+        if settings.environment != "test":
+            from api.v1.endpoints.commerce.facet_retrieval import keep_search_warm
+            search_warm_task = asyncio.create_task(keep_search_warm())
 
     # Start Autonomous Background Mandate Executor
     mandate_task = asyncio.create_task(_recurring_mandate_runner())
@@ -144,6 +148,8 @@ async def lifespan(app: FastAPI):
     keep_alive_task.cancel()
     if db_warm_task:
         db_warm_task.cancel()
+    if search_warm_task:
+        search_warm_task.cancel()
     mandate_task.cancel()
     queue_task.cancel()
     try:

@@ -7,6 +7,8 @@ services:
     buildCommand: "pip install -r requirements.txt"
     startCommand: "uvicorn main:app --host 0.0.0.0 --port $PORT --workers 1"
     healthCheckPath: /api/v1/health/live
+    # Deploy a commit only after its GitHub checks (CI Gate) pass, so a red build never reaches production.
+    autoDeployTrigger: checksPass
     envVars:
       - key: PYTHON_VERSION
         value: "3.12.8"

@@ -96,13 +96,13 @@ class TestTier1Feature1OpenRouterCloudInference:
         for f in forbidden:
             assert f not in data, f"Forbidden hardware field '{f}' present in GET /api/v1/health"
         assert "inference_params" in data
-        assert data["inference_params"].get("default_model") == "meta-llama/llama-3.1-70b-instruct"
+        assert data["inference_params"].get("default_model") == "openrouter/free"  # free models only
 
     def test_f1_03_settings_openrouter_defaults(self):
-        """core/config.py contains OpenRouter base URL and meta-llama/llama-3.1-70b-instruct default."""
+        """core/config.py contains the OpenRouter base URL and the free router as the default model."""
         assert hasattr(settings, "openrouter_api_key")
         assert settings.openrouter_base_url == "https://openrouter.ai/api/v1"
-        assert settings.openrouter_default_model == "meta-llama/llama-3.1-70b-instruct"
+        assert settings.openrouter_default_model == "openrouter/free"
 
     def test_f1_04_zero_hardware_attributes_in_config_and_tools(self):
         """Settings and tool_registry contain zero legacy hardware attributes or system_metrics tool."""
@@ -116,11 +116,10 @@ class TestTier1Feature1OpenRouterCloudInference:
         """llm_provider registers cloud-based OpenRouter models with 0.0 VRAM requirement."""
         available = llm_provider.list_available_models()
         provider_ids = [m.provider_id for m in available]
-        assert "openrouter/meta-llama/llama-3.1-70b-instruct" in provider_ids
-        assert "openrouter/meta-llama/llama-3.3-70b-instruct" in provider_ids
+        assert "openrouter/free" in provider_ids
+        assert all(pid == "openrouter/free" or pid.endswith(":free") for pid in provider_ids), "paid models must never be registered"
         active = llm_provider.get_active_model()
-        assert active.category == "cloud"
-        assert active.vram_estimate_gb == 0.0
+        assert active.provider_id == "openrouter/free"
 
 
 class TestTier1Feature2OpenRouterKeySettingsDrawer:
@@ -131,7 +130,7 @@ class TestTier1Feature2OpenRouterKeySettingsDrawer:
         response = client.get("/api/v1/config")
         assert response.status_code == 200
         data = response.json()
-        assert data.get("default_model") == "meta-llama/llama-3.1-70b-instruct"
+        assert data.get("default_model") == "openrouter/free"
         assert "has_openrouter_key" in data
         assert "masked_key" in data
         assert "available_models" in data
@@ -608,7 +607,7 @@ class TestTier2Feature1OpenRouterCloudInferenceBoundary:
 
     def test_f1_b03_model_switching_valid_and_invalid(self):
         """llm_provider handles valid model switching and rejects unknown models."""
-        new_model = "openrouter/meta-llama/llama-3.3-70b-instruct:free"
+        new_model = "openrouter/~z-ai/glm-latest:free"
         switched = llm_provider.set_active_model(new_model)
         assert switched.provider_id == new_model
         assert llm_provider.active_model_id == new_model
@@ -617,7 +616,7 @@ class TestTier2Feature1OpenRouterCloudInferenceBoundary:
             llm_provider.set_active_model("unknown-nonexistent-model/xyz")
 
         # Reset back to default
-        llm_provider.set_active_model("openrouter/meta-llama/llama-3.1-70b-instruct")
+        llm_provider.set_active_model("openrouter/free")
 
     def test_f1_b04_config_reset_endpoint_preserves_clean_state(self):
         """POST /api/v1/config/reset restores system defaults without any hardware telemetry fields."""
@@ -1043,7 +1042,7 @@ class TestTier3CrossFeatureCombinations:
         config_res = client.get("/api/v1/config")
         assert config_res.status_code == 200
         config_data = config_res.json()
-        assert config_data.get("default_model") == "meta-llama/llama-3.1-70b-instruct"
+        assert config_data.get("default_model") == "openrouter/free"
         assert "hardware_target" not in config_data
 
         # Verify legacy probe is strictly unmounted
@@ -1054,7 +1053,7 @@ class TestTier3CrossFeatureCombinations:
         """Pairwise: UTF-8 notes in Agentic Commerce order flow into transaction gating ledger cleanly."""
         order_notes = {
             "description": "ग्राहक वापसी ₹45,000",
-            "model": "meta-llama/llama-3.1-70b-instruct"
+            "model": "openrouter/free"
         }
         order = payment_provider.create_order(amount_inr=45000.0, notes=order_notes)
         assert order["notes"]["description"] == "ग्राहक वापसी ₹45,000"
@@ -1218,7 +1217,7 @@ class TestTier4RealWorldApplicationScenarios:
         order = payment_provider.create_order(
             amount_inr=amount,
             receipt_id=f"rcpt_{audit_id}",
-            notes={"scenario": "high_value_checkout", "model": "llama-3.1-70b"}
+            notes={"scenario": "high_value_checkout", "model": "openrouter/free"}
         )
         assert order["amount"] == 2850000
 

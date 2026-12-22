@@ -203,12 +203,12 @@ async def test_price_claim_without_any_tool_call_is_rejected():
     assert res.status == "success"
 
 
-async def test_citation_not_found_in_tool_observations_is_rejected():
-    llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final("The Titan Monitor suits you.", [{"span": "x", "source_id": "p_invented"}]), _final("The Titan Monitor suits you.", [{"span": "x", "source_id": "p1"}])])
+async def test_citations_that_match_nothing_found_are_dropped():
+    llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final("The Titan Monitor suits you.", [{"span": "x", "source_id": "p_invented"}, {"span": "x", "source_id": "p1"}])])
     res = await _loop(llm).execute(_task())
     assert res.status == "success"
     assert res.output["citations"] == ["p1"]
-    assert "UNGROUNDED_CITATION" in json.dumps(llm.calls[2]["messages"])
+    assert [r["id"] for r in res.output["recommendations"]] == ["p1"]
 
 
 async def test_stock_claim_needs_stock_evidence():

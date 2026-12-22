@@ -85,11 +85,34 @@ async def test_a_visitors_pick_is_never_swapped_for_another_model():
     assert "you picked" in exc.value.customer_message and "12 seconds" in exc.value.customer_message
 
 
+async def test_a_model_that_frees_up_in_seconds_is_waited_for(monkeypatch):
+    token = requested_model.set(B)
+    slept = []
+
+    async def fake_sleep(s):
+        slept.append(s)
+
+    monkeypatch.setattr("core.model_rotation.asyncio.sleep", fake_sleep)
+    try:
+        reply = await _ask(_Models(beta=[FreeModelRateLimited(B, 5.0), '{"ok": 1}']), budget_s=30.0)
+        assert reply.value == {"ok": 1} and slept == [5.2]
+    finally:
+        requested_model.reset(token)
+
+
 async def test_the_daily_limit_stops_the_search_at_once():
     models = _Models(alpha=[FreeModelRateLimited(A, 600.0, True)])
     with pytest.raises(AgentUnavailable) as exc:
         await _ask(models)
     assert exc.value.error_code == "DAILY_LIMIT" and len(models.calls) == 1
+
+
+async def test_busy_models_do_not_use_up_the_attempts():
+    models = _Models(alpha=[FreeModelRateLimited(A, 9.0)], beta=[FreeModelRateLimited(B, 9.0)], gamma=[FreeModelRateLimited(C, 9.0)],
+                     tiny=[FreeModelRateLimited(TINY, 9.0)])
+    models.replies["free"] = ['{"ok": 1}']
+    reply = await _ask(models)
+    assert reply.model_id == fm.ROUTER_MODEL_ID and len(reply.attempts) == 4
 
 
 async def test_the_budget_bounds_the_whole_search():

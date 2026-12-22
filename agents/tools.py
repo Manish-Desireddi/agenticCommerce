@@ -5,7 +5,7 @@ import re
 import time
 from typing import Any, Callable, Dict, List, Optional
 from pydantic import BaseModel
-from core.config import settings
+from core.model_rotation import AgentUnavailable
 
 logger = logging.getLogger(__name__)
 
@@ -265,6 +265,8 @@ async def check_return_tool(order_id: str = "", problem: str = "", item_opened: 
         res = await evaluate_claim(req, _rate=None, caller=_identity(kwargs), x_openrouter_key=None)
     except HTTPException as exc:
         raise ValueError(str(exc.detail)) from exc
+    except AgentUnavailable as exc:
+        raise ValueError(f"The return can't be assessed right now and nothing was decided. {exc.customer_message}") from exc
     out = res.output if hasattr(res, "output") else (res.get("output") or res)
     return {
         "order_id": req.order_id, "decision": out.get("decision"), "remedy": out.get("remedy") or (out.get("adjudication") or {}).get("remedy"),
@@ -287,6 +289,8 @@ async def negotiate_price_tool(product_id: str = "", unit_offer_inr: Any = None,
             Response(), _identity(kwargs))
     except HTTPException as exc:
         raise ValueError(str(exc.detail)) from exc
+    except AgentUnavailable as exc:
+        raise ValueError(f"The negotiator can't answer right now, so no price was agreed. {exc.customer_message}") from exc
     return {
         "product_id": str(product_id), "accepted": res["accepted"], "unit_price_inr": res["counter_offer_inr"],
         "quantity": res["quantity"], "total_inr": res["total_bundle_price_inr"], "reply": res["empathetic_assessment"],

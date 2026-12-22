@@ -16,6 +16,7 @@ from database.models import (
 from services.payment_provider import PaymentProviderService
 
 UTC = datetime.timezone.utc
+SEED_USER = "u_money"
 
 
 def _aw(dt):
@@ -28,6 +29,24 @@ def _provider(client=None) -> PaymentProviderService:
     svc.key_id = svc.key_secret = "k"
     svc.currency = "INR"
     return svc
+
+
+async def _purge_seeded_orders():
+    from sqlalchemy import delete
+    async with AsyncSessionLocal() as db:
+        seeded = select(OrderRecord.order_id).where(OrderRecord.user_id == SEED_USER)
+        await db.execute(delete(OrderTrancheRecord).where(OrderTrancheRecord.order_id.in_(seeded)))
+        await db.execute(delete(OrderRecord).where(OrderRecord.user_id == SEED_USER))
+        await db.commit()
+
+
+@pytest.fixture(autouse=True)
+async def _isolated_seed_orders():
+    # The tranche job processes every due tranche in the database. Orders left by an earlier run become overdue
+    # days later and send the job to the real gateway for refunds, so each test starts and ends without them.
+    await _purge_seeded_orders()
+    yield
+    await _purge_seeded_orders()
 
 
 # ── gateway fail-closed ─────────────────────────────────────────────────────
@@ -72,7 +91,7 @@ def test_refund_never_fabricates_a_ledger_refund():
 
 async def _seed_order(order_id, status="PAID", pay_id=None, tranches=()):
     async with AsyncSessionLocal() as db:
-        db.add(OrderRecord(order_id=order_id, user_id="u_money", product_id="p1", amount_inr=300.0,
+        db.add(OrderRecord(order_id=order_id, user_id=SEED_USER, product_id="p1", amount_inr=300.0,
                            status=status, delivery_status="PROCESSING", razorpay_payment_id=pay_id))
         await db.flush()
         for idx, (st, pid, amt) in enumerate(tranches, start=1):

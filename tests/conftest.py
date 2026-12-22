@@ -348,7 +348,9 @@ def approving_adjudicator():
             return DegradationTier.TIER_0_NORMAL
 
     previous = ea._default_agent
-    ea._default_agent = ea.EmpathyResolutionAgent(llm=_ApprovingLLM(), killswitch=_NormalTier())
+    # The double answers instantly, so the budget only bounds database reads; under a loaded full run those can pass
+    # the production 1.8s and turn an approval into PENDING_REVIEW, which made endpoint tests order-dependent.
+    ea._default_agent = ea.EmpathyResolutionAgent(llm=_ApprovingLLM(), killswitch=_NormalTier(), timeout_s=15.0)
     try:
         yield ea._default_agent
     finally:

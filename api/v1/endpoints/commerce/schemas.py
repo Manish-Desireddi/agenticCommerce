@@ -99,7 +99,7 @@ class NegotiateRequest(BaseModel):
     unit_offer: Optional[float] = Field(None, gt=0, description="Proposed unit offer amount in INR")
     offer: Optional[str] = Field(None, description="Legacy string offer for backwards compatibility")
     quantity: int = Field(default=1, ge=1, description="Requested purchase units")
-    round: Optional[int] = Field(default=1, ge=1, le=5, description="Negotiation round (1-5)")
+    round: Optional[int] = Field(default=1, ge=1, le=5, description="Ignored; the server derives the round from its attempt counter. Kept for client compatibility.")
     buyer_message: Optional[str] = Field(None, description="Conversational buyer context and requirements")
     session_id: Optional[str] = Field(None, description="Optional active session ID")
 

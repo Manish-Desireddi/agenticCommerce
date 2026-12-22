@@ -2,7 +2,7 @@ import hmac
 import hashlib
 import uuid
 import asyncio
-from typing import Any, Dict, Optional, List
+from typing import Any, Dict, Iterator, Optional, List
 from fastapi import HTTPException
 import razorpay
 from core.config import settings
@@ -65,6 +65,42 @@ class PaymentProviderService:
                     log_debug_telemetry("payment_fetch_payments_error", {"error": str(e)})
                     raise HTTPException(status_code=502, detail=f"Payment gateway fetch failed: {e}")
             return []
+
+    def iter_payments(self, from_ts: int, to_ts: int, page_size: int = 100) -> Iterator[Dict[str, Any]]:
+        """Every gateway payment created in [from_ts, to_ts], paged so a busy window is never held in memory."""
+        if self._client is None:
+            raise HTTPException(status_code=502, detail="Payment gateway credentials (RAZORPAY_KEY_ID/SECRET) not configured.")
+        page_size = max(1, min(int(page_size), 100))  # Razorpay caps count at 100
+        skip = 0
+        while True:
+            try:
+                res = self._client.payment.all({"from": int(from_ts), "to": int(to_ts), "count": page_size, "skip": skip})
+            except Exception as e:
+                log_debug_telemetry("payment_fetch_payments_error", {"error": str(e), "skip": skip})
+                raise HTTPException(status_code=502, detail=f"Payment gateway fetch failed: {e}")
+            items = res.get("items", []) if isinstance(res, dict) else list(res or [])
+            yield from items
+            if len(items) < page_size:
+                return
+            skip += page_size
+
+    def fetch_payment(self, payment_id: str) -> Dict[str, Any]:
+        if self._client is None:
+            raise HTTPException(status_code=502, detail="Payment gateway credentials (RAZORPAY_KEY_ID/SECRET) not configured.")
+        try:
+            return self._client.payment.fetch(payment_id)
+        except Exception as e:
+            log_debug_telemetry("payment_fetch_error", {"payment_id": payment_id, "error": str(e)})
+            raise HTTPException(status_code=502, detail=f"Payment gateway fetch failed: {e}")
+
+    def fetch_order(self, gateway_order_id: str) -> Dict[str, Any]:
+        if self._client is None:
+            raise HTTPException(status_code=502, detail="Payment gateway credentials (RAZORPAY_KEY_ID/SECRET) not configured.")
+        try:
+            return self._client.order.fetch(gateway_order_id)
+        except Exception as e:
+            log_debug_telemetry("payment_order_fetch_error", {"order_id": gateway_order_id, "error": str(e)})
+            raise HTTPException(status_code=502, detail=f"Payment gateway order fetch failed: {e}")
 
     def verify_payment_signature(
         self,

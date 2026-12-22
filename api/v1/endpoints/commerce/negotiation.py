@@ -43,10 +43,14 @@ def _public_negotiation_result(result: Dict[str, Any]) -> Dict[str, Any]:
     return {k: v for k, v in result.items() if k not in _FLOOR_REVEALING_KEYS}
 
 
-async def _enforce_negotiation_attempt_cap(caller: AuthenticatedIdentity, product_id: str) -> None:
-    """Distributed per-user/per-item attempt cap (atomic INCR+EXPIRE). Redis outage => 503 outside tests."""
+MAX_NEGOTIATION_ROUND = 5
+
+
+async def _enforce_negotiation_attempt_cap(caller: AuthenticatedIdentity, product_id: str) -> int:
+    """Distributed per-user/per-item attempt cap (atomic INCR+EXPIRE). Redis outage => 503 outside tests.
+    Returns this request's attempt number in the current window (1 in the test environment)."""
     if settings.environment == "test":
-        return  # tests must not share an hourly counter through a live Redis
+        return 1  # tests must not share an hourly counter through a live Redis
     from core.redis_client import get_async_redis_client
     uid = caller.user_id or caller.sub or "anonymous"
     key = f"neg_attempts:{uid}:{product_id}"
@@ -69,6 +73,7 @@ async def _enforce_negotiation_attempt_cap(caller: AuthenticatedIdentity, produc
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
             detail="Negotiation limit reached for this item. Please review your offers or check out.",
         )
+    return attempts
 
 
 _ALT_SKU_CACHE = TTLCache(ttl_s=120.0)
@@ -230,8 +235,10 @@ async def negotiate_price(
             detail="A positive numeric offer or natural-language offer string is required for autonomous price negotiation."
         ) 
 
-    round_num = int(getattr(req, "round", None) or 1)
-    await _enforce_negotiation_attempt_cap(caller, req.product_id)
+    # The concession curve is keyed on round, so the round must come from the server-side attempt counter:
+    # a client-supplied round would let the first request jump straight to the reservation floor.
+    attempt_no = await _enforce_negotiation_attempt_cap(caller, req.product_id)
+    round_num = max(1, min(int(attempt_no), MAX_NEGOTIATION_ROUND))
 
     try:
         user_id = caller.user_id or caller.sub

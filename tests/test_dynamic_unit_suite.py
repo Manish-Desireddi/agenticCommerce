@@ -507,7 +507,7 @@ class TestMetaPromptAndSecurityInvariants:
 
         # 1. Verify fail-closed 503 when Redis is unavailable
         monkeypatch.setattr("services.idempotency.get_sync_redis_client", lambda: None)
-        engine = IdempotencyEngine(ttl_seconds=300)
+        engine = IdempotencyEngine()
         assert not hasattr(engine, "_local_locks"), "IdempotencyEngine must not maintain process-local _local_locks"
 
         key = "test_order_idem_key_123"
@@ -520,6 +520,7 @@ class TestMetaPromptAndSecurityInvariants:
 
         # 2. Verify atomic Redis operations with active Redis client
         redis_store = {}
+        redis_ttls = {}
 
         class MockSyncRedis:
             def get(self, k):
@@ -528,6 +529,7 @@ class TestMetaPromptAndSecurityInvariants:
                 if nx and k in redis_store:
                     return False
                 redis_store[k] = val
+                redis_ttls[k] = ex
                 return True
             def delete(self, k):
                 redis_store.pop(k, None)
@@ -539,6 +541,7 @@ class TestMetaPromptAndSecurityInvariants:
         res1 = engine.check_and_set(key, hash_val)
         assert res1["status"] == "acquired"
         assert f"idempotency:{key}" in redis_store
+        assert redis_ttls[f"idempotency:{key}"] == engine.in_progress_ttl_seconds == 300
 
         # 4. Concurrent check returns in_progress
         res2 = engine.check_and_set(key, hash_val)
@@ -554,6 +557,8 @@ class TestMetaPromptAndSecurityInvariants:
 
         # 7. Commit response and verify cached retrieval
         engine.commit(key, {"order_id": "ord_999", "status": "APPROVED_AND_READY"})
+        # A completed result must survive day-long client and webhook retries.
+        assert redis_ttls[f"idempotency:{key}"] == engine.completed_ttl_seconds == 86400
         res4 = engine.check_and_set(key, hash_val)
         assert res4["status"] == "cached"
         assert res4["response"]["order_id"] == "ord_999"

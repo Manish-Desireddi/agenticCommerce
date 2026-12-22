@@ -187,6 +187,7 @@ def test_webhook_persistence_with_hmac():
     with SessionLocal() as db:
         db.execute(text("DELETE FROM audit_trail WHERE order_id = :oid"), {"oid": test_order_id})
         db.execute(text("DELETE FROM orders WHERE order_id = :oid"), {"oid": test_order_id})
+        db.execute(text("DELETE FROM webhook_events WHERE gateway_order_id = :oid"), {"oid": test_order_id})
         db.commit()
 
         order = OrderRecord(
@@ -241,4 +242,5 @@ def test_webhook_persistence_with_hmac():
         with SessionLocal() as db:
             db.execute(text("DELETE FROM audit_trail WHERE order_id = :oid"), {"oid": test_order_id})
             db.execute(text("DELETE FROM orders WHERE order_id = :oid"), {"oid": test_order_id})
+            db.execute(text("DELETE FROM webhook_events WHERE gateway_order_id = :oid"), {"oid": test_order_id})
             db.commit()

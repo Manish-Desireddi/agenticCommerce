@@ -23,8 +23,12 @@ class IdempotencyEngine:
     Guarantees strict single-execution semantics across multi-instance clusters
     using atomic SET ... NX EX operations. Zero in-memory split-brain bypass.
     """
-    def __init__(self, ttl_seconds: int = 300) -> None:
-        self.ttl_seconds = ttl_seconds
+    def __init__(self, in_progress_ttl_seconds: int = 300, completed_ttl_seconds: int = 86400) -> None:
+        # A completed result must outlive client and gateway retries (UPI app round-trips, mobile reconnects,
+        # 24h webhook redelivery), or a late retry re-executes the charge. The in-progress marker stays short
+        # so a worker that dies mid-request does not block that key for a day.
+        self.in_progress_ttl_seconds = in_progress_ttl_seconds
+        self.completed_ttl_seconds = completed_ttl_seconds
 
     async def check_and_set_async(self, key: str, payload_hash: str) -> Dict[str, Any]:
         """Async fail-closed idempotency acquisition via non-blocking Redis client."""
@@ -57,7 +61,7 @@ class IdempotencyEngine:
                 "response": None
             }
             # Atomic set with NX (only if key does not exist) and EX (TTL)
-            acquired = await client.set(redis_key, json.dumps(new_rec), nx=True, ex=self.ttl_seconds)
+            acquired = await client.set(redis_key, json.dumps(new_rec), nx=True, ex=self.in_progress_ttl_seconds)
             if not acquired:
                 # Concurrent race condition: another request set the key in the window between GET and SET
                 raw_race = await client.get(redis_key)
@@ -114,7 +118,7 @@ class IdempotencyEngine:
                 "created_at": now,
                 "response": None
             }
-            acquired = client.set(redis_key, json.dumps(new_rec), nx=True, ex=self.ttl_seconds)
+            acquired = client.set(redis_key, json.dumps(new_rec), nx=True, ex=self.in_progress_ttl_seconds)
             if not acquired:
                 raw_race = client.get(redis_key)
                 if raw_race:
@@ -150,7 +154,7 @@ class IdempotencyEngine:
             rec = json.loads(raw) if raw else {"payload_hash": "", "created_at": time.time()}
             rec["status"] = "completed"
             rec["response"] = response
-            await client.set(redis_key, json.dumps(rec), ex=self.ttl_seconds)
+            await client.set(redis_key, json.dumps(rec), ex=self.completed_ttl_seconds)
             log_debug_telemetry("idempotency_committed_redis_async", {"key": key})
         except Exception as e:
             log_debug_telemetry("idempotency_commit_error", {"error": str(e)})
@@ -170,7 +174,7 @@ class IdempotencyEngine:
             rec = json.loads(raw) if raw else {"payload_hash": "", "created_at": time.time()}
             rec["status"] = "completed"
             rec["response"] = response
-            client.set(redis_key, json.dumps(rec), ex=self.ttl_seconds)
+            client.set(redis_key, json.dumps(rec), ex=self.completed_ttl_seconds)
             log_debug_telemetry("idempotency_committed_redis_sync", {"key": key})
         except Exception as e:
             log_debug_telemetry("idempotency_commit_error", {"error": str(e)})

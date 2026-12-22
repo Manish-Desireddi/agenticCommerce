@@ -414,18 +414,19 @@ async def commerce_chat(
             }
 
         is_nego_intent = bool(re.search(r'\b(bulk|negotiate|discount|b2b|wholesale|team order|step-up|10x|5x|20x)\b', req.query.lower()))
-        if is_nego_intent and recs and not result.output.get("negotiation_mount"):
-            top_p = next((r for r in recs if r.get("in_stock", True)), recs[0])
+        top_p = next((r for r in recs if r.get("in_stock", True)), recs[0]) if recs else None
+        target_sku = str((top_p or {}).get("id") or (top_p or {}).get("sku") or "")
+        # The mount only opens the negotiation panel; the binding price lease is issued by /commerce/negotiate,
+        # so no token is minted here, and nothing mounts without a real catalog SKU to negotiate on.
+        if is_nego_intent and target_sku and not result.output.get("negotiation_mount"):
             qty_match = re.search(r'\b(\d+)\s*(?:x|units?|items?|pcs)\b', req.query.lower())
             qty = int(qty_match.group(1)) if qty_match else (10 if "bulk" in req.query.lower() or "b2b" in req.query.lower() else 5)
             p_price = float(top_p.get("price_inr", 0.0) or 0.0)
-            lease_token = f"lease_bulk_{abs(hash(req.query)) % 1000000}"
             result.output["negotiation_mount"] = {
-                "target_sku": str(top_p.get("id") or top_p.get("sku") or "prod_nego_01"),
-                "product_title": top_p.get("title", "Curated Product"),
+                "target_sku": target_sku,
+                "product_title": top_p.get("title") or top_p.get("name") or target_sku,
                 "quantity": qty,
                 "base_price_inr": p_price,
-                "lease_token": lease_token
             }
             subagents_list = list(result.output.get("subagents_spawned") or [])
             if "MarginOptimizerAgent" not in subagents_list:

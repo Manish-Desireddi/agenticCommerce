@@ -191,6 +191,61 @@ def test_attempt_cap_blocks_floor_extraction_by_repeated_offers(monkeypatch, cos
     assert counts[key] == 13
 
 
+def _counting_redis(monkeypatch):
+    """In-process stand-in for the INCR/EXPIRE pipeline the attempt cap issues; returns the live counts."""
+    counts = {}
+
+    class _Pipe:
+        def __init__(self):
+            self.ops = []
+
+        def incr(self, key):
+            self.ops.append(("incr", key))
+
+        def expire(self, key, ttl):
+            self.ops.append(("expire", key))
+
+        async def execute(self):
+            out = []
+            for op, key in self.ops:
+                if op == "incr":
+                    counts[key] = counts.get(key, 0) + 1
+                    out.append(counts[key])
+                else:
+                    out.append(True)
+            return out
+
+    class _Redis:
+        def pipeline(self):
+            return _Pipe()
+
+    async def fake_redis():
+        return _Redis()
+
+    import core.redis_client as rc
+    from core.config import settings
+    monkeypatch.setattr(settings, "environment", "production")
+    monkeypatch.setattr(rc, "get_async_redis_client", fake_redis)
+    return counts
+
+
+def test_client_supplied_round_cannot_skip_to_the_floor(monkeypatch, costed):
+    _install(monkeypatch, [RuntimeError("admin"), MSG, MSG])
+    floor = _admin_floor(19000.0)
+    _counting_redis(monkeypatch)
+    round_one_price = round(LIST_PRICE - (LIST_PRICE - floor) * 0.5, 2)
+
+    first = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 19000.0, "round": 5}, headers=_headers())
+    assert first.status_code == 200, first.text
+    assert first.json()["margin_ledger"]["round"] == 1
+    assert first.json()["proposed_price"] == round_one_price
+
+    second = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 19000.0, "round": 1}, headers=_headers())
+    assert second.status_code == 200, second.text
+    assert second.json()["margin_ledger"]["round"] == 2
+    assert floor <= second.json()["proposed_price"] < round_one_price
+
+
 def test_attempt_cap_fails_closed_when_redis_is_unreachable_outside_tests(monkeypatch, costed):
     _install(monkeypatch, [MSG])
 

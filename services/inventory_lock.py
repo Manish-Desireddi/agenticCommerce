@@ -120,8 +120,31 @@ class InventoryLockManager:
     def __init__(self, default_hold_seconds: int = 120) -> None:
         self.default_hold_seconds = default_hold_seconds
 
-    def _get_stock_quantity(self, product_id: str, default_stock: int = 15) -> int:
-        """Query authoritative stock quantity synchronously from PostgreSQL or Chroma catalog cache."""
+    @staticmethod
+    def _stock_from_catalog_cache(product_id: str) -> Optional[int]:
+        from retrieval.chroma_store import chroma_catalog_store
+        prod = chroma_catalog_store.get_product_by_id(product_id)
+        if not prod:
+            return None
+        for field in ("stock_quantity", "stock"):
+            if prod.get(field) is not None:
+                return int(prod[field])
+        return None
+
+    @staticmethod
+    def _unresolved_stock(product_id: str, store_error: Optional[BaseException]) -> HTTPException:
+        # Never fall back to an assumed quantity: a hold against stock that may not exist is an oversell.
+        log_debug_telemetry("inventory_stock_unresolved", {
+            "product_id": product_id,
+            "store_error": type(store_error).__name__ if store_error else None,
+        })
+        if store_error is not None:
+            return HTTPException(status_code=503, detail="Inventory is temporarily unavailable. Please try again shortly.")
+        return HTTPException(status_code=404, detail=f"Product {product_id} is not in the catalog.")
+
+    def _get_stock_quantity(self, product_id: str) -> int:
+        """Authoritative stock from PostgreSQL, then the catalog cache; raises when neither knows the SKU."""
+        store_error: Optional[BaseException] = None
         try:
             from database.models import SessionLocal, ProductRecord
             if SessionLocal is not None:
@@ -129,24 +152,19 @@ class InventoryLockManager:
                     p = db.query(ProductRecord).filter(ProductRecord.id == product_id).first()
                     if p and p.stock_quantity is not None:
                         return int(p.stock_quantity)
-        except Exception:
-            pass
-
+        except Exception as exc:
+            store_error = exc
         try:
-            from retrieval.chroma_store import chroma_catalog_store
-            prod = chroma_catalog_store.get_product_by_id(product_id)
-            if prod:
-                if prod.get("stock_quantity") is not None:
-                    return int(prod["stock_quantity"])
-                if prod.get("stock") is not None:
-                    return int(prod["stock"])
-        except Exception:
-            pass
+            stock = self._stock_from_catalog_cache(product_id)
+            if stock is not None:
+                return stock
+        except Exception as exc:
+            store_error = store_error or exc
+        raise self._unresolved_stock(product_id, store_error)
 
-        return default_stock
-
-    async def _get_stock_quantity_async(self, product_id: str, default_stock: int = 15) -> int:
-        """Query authoritative stock quantity asynchronously from PostgreSQL via AsyncSessionLocal."""
+    async def _get_stock_quantity_async(self, product_id: str) -> int:
+        """Async variant of _get_stock_quantity via AsyncSessionLocal."""
+        store_error: Optional[BaseException] = None
         try:
             from database.models import AsyncSessionLocal, ProductRecord
             from sqlalchemy import select
@@ -156,21 +174,15 @@ class InventoryLockManager:
                     p = q.scalars().first()
                     if p and p.stock_quantity is not None:
                         return int(p.stock_quantity)
-        except Exception:
-            pass
-
+        except Exception as exc:
+            store_error = exc
         try:
-            from retrieval.chroma_store import chroma_catalog_store
-            prod = chroma_catalog_store.get_product_by_id(product_id)
-            if prod:
-                if prod.get("stock_quantity") is not None:
-                    return int(prod["stock_quantity"])
-                if prod.get("stock") is not None:
-                    return int(prod["stock"])
-        except Exception:
-            pass
-
-        return default_stock
+            stock = self._stock_from_catalog_cache(product_id)
+            if stock is not None:
+                return stock
+        except Exception as exc:
+            store_error = store_error or exc
+        raise self._unresolved_stock(product_id, store_error)
 
     def _prepare_params(
         self,
@@ -197,7 +209,7 @@ class InventoryLockManager:
         total_stock = (
             available_stock
             if available_stock is not None
-            else self._get_stock_quantity(product_id, default_stock=15)
+            else self._get_stock_quantity(product_id)
         )
         holds_key = f"inv_holds:{product_id}"
         return holds_key, effective_holder, req_qty, total_stock, now, ttl_seconds, lock_id
@@ -227,7 +239,7 @@ class InventoryLockManager:
         total_stock = (
             available_stock
             if available_stock is not None
-            else await self._get_stock_quantity_async(product_id, default_stock=15)
+            else await self._get_stock_quantity_async(product_id)
         )
         holds_key = f"inv_holds:{product_id}"
         return holds_key, effective_holder, req_qty, total_stock, now, ttl_seconds, lock_id

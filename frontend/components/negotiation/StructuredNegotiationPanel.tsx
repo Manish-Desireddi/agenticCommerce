@@ -397,6 +397,9 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         aiBusyForS: typeof data.ai_model_busy_for_s === 'number' ? data.ai_model_busy_for_s : null,
       };
 
+      // The server owns the round; keep the label in step if retries or another tab advanced it.
+      const serverRound = Number(data.margin_ledger?.round);
+      if (Number.isInteger(serverRound) && serverRound >= 1) setNegotiationRound(serverRound);
       setNegotiationResult(result);
       const leaseSeconds = typeof data.expires_at === 'number' ? Math.floor(data.expires_at - Date.now() / 1000) : 0;
       setLeaseSecondsLeft(leaseSeconds > 0 ? leaseSeconds : 900);

@@ -419,7 +419,10 @@ async def create_order(
         rz_order = payment_provider.create_order(
             amount_inr=net_payable_amount,
             receipt_id=order_id,
-            notes={"product_id": target_product_id, "user_id": user_id, "audit_id": gating_eval["audit_id"]}
+            # Gateway notes are set server-side and echoed on every payment/refund event, so the webhook
+            # can find the local order and release the right hold without trusting anything client-sent.
+            notes={"product_id": target_product_id, "user_id": user_id, "audit_id": gating_eval["audit_id"],
+                   "order_id": order_id, "quantity": str(quantity), "credit_inr": f"{credit_applied:.2f}"}
         )
         razorpay_order_id = rz_order.get("id")
     else:
@@ -556,7 +559,8 @@ async def verify_payment(
                 exists = (await db.execute(select_product_id(req.product_id))).first()
                 if exists:
                     raise HTTPException(status_code=409, detail=f"Product {req.product_id} sold out before settlement.")
-                return {"stock_decremented": False}
+                # Settling a SKU with no stock row would capture money for inventory nobody can decrement.
+                raise HTTPException(status_code=409, detail=f"Product {req.product_id} is not in the catalog.")
             await db.execute(update(ProductRecord).where(ProductRecord.id == req.product_id, ProductRecord.stock_quantity <= 0).values(in_stock=False))
             await db.commit()
         stock_taken = True
@@ -716,7 +720,9 @@ async def verify_payment(
                         discount_source=disc_src,
                         quantity=qty,
                         order_date=datetime.datetime.now(datetime.timezone.utc),
-                        delivery_status="PROCESSING"
+                        delivery_status="PROCESSING",
+                        razorpay_payment_id=req.payment_id if str(req.payment_id or "").startswith("pay_") else None,
+                        razorpay_order_id=req.razorpay_order_id,
                     )
                     db.add(new_order)
                     await db.commit()

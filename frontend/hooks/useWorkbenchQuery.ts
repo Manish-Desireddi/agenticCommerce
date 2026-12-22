@@ -25,7 +25,6 @@ export interface WorkbenchTurn {
     quantity: number;
     base_price_inr: number;
     reservation_floor_inr: number;
-    lease_token?: string;
   };
   modelProfile?: string;
   routingStrategy?: string;

@@ -58,7 +58,23 @@ class OrderRecord(Base):
     delivery_status = Column(String, default="DELIVERED")
     resolution_status = Column(String, default="DELIVERED")
     razorpay_payment_id = Column(String, nullable=True)
+    # Gateway webhooks identify the order by Razorpay's id, not ours; without it a capture can't be matched.
+    razorpay_order_id = Column(String, nullable=True, index=True)
     delivered_at = Column(DateTime(timezone=True), nullable=True)
+
+
+class WebhookEventRecord(Base):
+    """One row per gateway event id. The PK insert shares the order update's transaction, so a redelivered
+    event is a no-op, and UNMATCHED rows are the queue for reconciling captures with no local order."""
+    __tablename__ = 'webhook_events'
+
+    event_id = Column(String(128), primary_key=True)
+    event_type = Column(String(64), nullable=False)
+    gateway_order_id = Column(String(64), nullable=True, index=True)
+    gateway_payment_id = Column(String(64), nullable=True, index=True)
+    order_id = Column(String, nullable=True, index=True)
+    outcome = Column(String(32), nullable=False)
+    received_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
 
 class OrderTrancheRecord(Base):
     __tablename__ = 'order_tranches'
@@ -423,6 +439,7 @@ MIGRATION_STATEMENTS = [
     "ALTER TABLE IF EXISTS user_settings ADD COLUMN IF NOT EXISTS daily_cap_inr DOUBLE PRECISION DEFAULT 100000.0;",
     "ALTER TABLE IF EXISTS user_settings ADD COLUMN IF NOT EXISTS store_credit_balance_inr DOUBLE PRECISION DEFAULT 0.0;",
     "ALTER TABLE IF EXISTS products ADD COLUMN IF NOT EXISTS stock_quantity INTEGER NOT NULL DEFAULT 15;",
+    "ALTER TABLE IF EXISTS orders ADD COLUMN IF NOT EXISTS razorpay_order_id VARCHAR;",
 ]
 
 def check_and_seed_catalog_if_needed(session):
@@ -466,6 +483,11 @@ def init_db():
                     pass
                 try:
                     conn.execute(text("ALTER TABLE product_costs ADD COLUMN unit_cost_inr FLOAT;"))
+                    conn.commit()
+                except Exception:
+                    pass
+                try:
+                    conn.execute(text("ALTER TABLE orders ADD COLUMN razorpay_order_id VARCHAR;"))
                     conn.commit()
                 except Exception:
                     pass

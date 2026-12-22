@@ -408,6 +408,10 @@ class LLMProvider:
     def register_model(self, config: LLMProviderConfig) -> None:
         self._registry[config.provider_id] = config
 
+    @staticmethod
+    def _shared_api_key() -> str:
+        return settings.openrouter_api_key or os.environ.get("OPENROUTER_API_KEY", "")
+
     def _get_api_key(self, custom_key: Optional[str] = None) -> str:
         if custom_key and custom_key.strip():
             return custom_key.strip()
@@ -519,7 +523,8 @@ class LLMProvider:
 
         for model_id in models_to_try:
             # Circuit breaker: fail-fast if model failed recently (60s cooldown)
-            parked_s = cooldown_remaining_s(model_id)
+            # Cooldowns record the shared key's quota; a shopper's own key has its own limits.
+            parked_s = cooldown_remaining_s(model_id) if api_key == self._shared_api_key() else 0.0
             if parked_s > 0:
                 last_error = FreeModelRateLimited(model_id, parked_s)
                 continue
@@ -554,6 +559,9 @@ class LLMProvider:
                         )
                         res.content = re.sub(r'\[PII_[A-Z0-9_]+\]|<PII_[A-Z0-9_]+>', '[REDACTED]', res.content)
                         log_debug_telemetry("pii_leak_redacted", {"count": len(leftover_pii)})
+
+                from core.free_models import record_latency
+                record_latency(model_id, float(getattr(res, "latency_ms", 0.0) or 0.0))
 
                 # Pillar 9: Track real token consumption
                 p_toks = res.token_usage.get("prompt_tokens", 0)
@@ -737,7 +745,11 @@ class LLMProvider:
         resp = await client.post(url, headers=headers, json=payload)
         if resp.status_code == 429:
             daily_cap = is_daily_cap_response(resp.text)
-            wait = mark_rate_limited(model_id, parse_retry_after_s(resp.headers), daily_cap)
+            if api_key == self._shared_api_key():
+                wait = mark_rate_limited(model_id, parse_retry_after_s(resp.headers), daily_cap)
+            else:
+                # A shopper's own key hit its own limit: report it, but never park the model for everyone else.
+                wait = max(5.0, float(parse_retry_after_s(resp.headers) or 30.0))
             raise FreeModelRateLimited(model_id, wait, daily_cap)
         if resp.status_code != 200:
             err_msg = resp.text

@@ -99,3 +99,23 @@ async def test_generate_refuses_paid_override_and_skips_parked_model(monkeypatch
         assert info.value.retry_after_s > 50
     finally:
         requested_model.reset(token)
+
+
+def test_fastest_recent_model_skips_parked_stale_and_slow_models(monkeypatch):
+    import core.free_models as fm
+    monkeypatch.setattr(fm, "_latency_ms", {})
+    monkeypatch.setattr(fm, "_latency_at", {})
+    monkeypatch.setattr(fm, "_catalog", [])
+    monkeypatch.setattr(fm, "_cooldown_until", {})
+    monkeypatch.setattr(fm, "_global_cooldown_until", 0.0)
+    assert fm.fastest_recent_model() is None
+    fm.record_latency("z-ai/glm-5.3:free", 3000.0)
+    fm.record_latency("google/gemma-4-31b-it:free", 1500.0)
+    fm.record_latency("openrouter/free", 9000.0)
+    fm.record_latency("openai/gpt-4o", 10.0)  # paid ids are never tracked
+    assert fm.fastest_recent_model() == "google/gemma-4-31b-it:free"
+    fm.mark_rate_limited("google/gemma-4-31b-it:free", 30.0)
+    assert fm.fastest_recent_model() == "z-ai/glm-5.3:free"
+    assert fm.fastest_recent_model(max_ms=2000.0) is None
+    fm._latency_at["z-ai/glm-5.3:free"] -= fm.LATENCY_MAX_AGE_S + 1
+    assert fm.fastest_recent_model() == "openrouter/free"

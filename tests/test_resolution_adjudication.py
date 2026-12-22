@@ -301,9 +301,9 @@ def test_anchored_counter_trimmed_dead_math():
     assert deal_r1.unit_price_inr == 1750.0
     assert deal_r1.accepted is False
 
-    # Round 3 concedes 100% of gap => 1500 (reservation floor)
+    # Round 3 concedes 85% of gap => 2000 - 425 = 1575, staying above the floor so it is never revealed
     deal_r3 = anchored_counter(ctx, round_no=3)
-    assert deal_r3.unit_price_inr == 1500.0
+    assert deal_r3.unit_price_inr == 1575.0
 
     # Case 2: buyer offer is None
     ctx_none = DealContext(

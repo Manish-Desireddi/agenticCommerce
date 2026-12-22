@@ -106,13 +106,13 @@ async def test_call_contract_plain_text_no_degrade_bounded_tokens_single_call():
     assert kw["max_tokens"] <= 600
 
 
-async def test_round_one_counter_concedes_half_the_gap_and_later_rounds_reach_the_floor():
+async def test_round_one_counter_concedes_half_the_gap_and_later_rounds_stop_above_the_floor():
     ctx = _ctx(offer=5000.0)
     lo, list_p = ctx.floor.reservation_price_inr, ctx.list_price_inr
     first = await _craft(_neg(ScriptedLLM([GOOD_MSG])), ctx, round_no=1)
     third = await _craft(_neg(ScriptedLLM([GOOD_MSG])), ctx, round_no=3)
     assert first.unit_price_inr == round(list_p - (list_p - lo) * 0.5, 2)
-    assert third.unit_price_inr == lo
+    assert third.unit_price_inr == round(list_p - (list_p - lo) * 0.85, 2) > lo
     assert first.accepted is False and third.accepted is False
 
 

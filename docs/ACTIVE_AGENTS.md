@@ -66,7 +66,7 @@ The `UnifiedReActLoop` replaces all legacy orchestrator shims with a single, res
 
 ### 3.1 Reservation Price Floor & Margin Integrity
 - **Real Cost Derivation**: Reservation prices derive from live `public.product_costs` records via `services/negotiation_guardrails.py::derive_reservation`. If cost data is missing or stock <= 3, the engine holds the full list price (`FLOOR_UNAVAILABLE`).
-- **Code-Priced Deals**: `price_deal` decides the price and every option (concedes 50% / 75% / 100% of the list-to-floor gap over rounds 1 / 2 / 3+, accepts any offer at or above the floor). The AI model never sees the floor or cost; it only words the reply, which must quote only offered amounts. A busy or slow free model falls back to a fixed template with the same price.
+- **Code-Priced Deals**: `price_deal` decides the price and every option (concedes 50% / 70% / 85% of the list-to-floor gap over rounds 1 / 2 / 3+, counted by the server, and accepts an offer only at or above that round's counter, so the floor itself is never quoted or revealed by accept/reject probing). The AI model never sees the floor or cost; it only words the reply, which must quote only offered amounts. A busy or slow free model falls back to a fixed template with the same price.
 - **Milestone Tranche Settlements**: For high-ticket items, interest-free multi-tranche split schedules are generated with an absolute statutory cap of ₹40,000 per transaction.
 - **Confidentiality Gate**: Output text is screened via `confidential_figures_in` to guarantee internal cost figures, margins, or exact floor amounts are never leaked to the buyer.
 

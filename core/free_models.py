@@ -200,6 +200,38 @@ def usable_free_model(model_id: Optional[str]) -> Optional[str]:
     return canonical_model_id(model_id) if is_listed(model_id) else None
 
 
+# --- observed latency ------------------------------------------------------------------------------------------
+LATENCY_ALPHA = 0.3            # EWMA weight of the newest sample
+LATENCY_MAX_AGE_S = 900.0      # older observations say little about a free model's current queue
+_latency_ms: Dict[str, float] = {}
+_latency_at: Dict[str, float] = {}
+
+
+def record_latency(model_id: str, latency_ms: float) -> None:
+    """Smoothed wall time of a finished call; a cancelled slow call is recorded at the budget it blew."""
+    canonical = canonical_model_id(model_id)
+    if not is_free_model_id(canonical) or latency_ms <= 0:
+        return
+    prev = _latency_ms.get(canonical)
+    _latency_ms[canonical] = latency_ms if prev is None else prev + LATENCY_ALPHA * (latency_ms - prev)
+    _latency_at[canonical] = time.time()
+
+
+def fastest_recent_model(max_ms: Optional[float] = None) -> Optional[str]:
+    """The free model that has answered fastest lately and is not parked, or None without fresh data."""
+    now = time.time()
+    best: Optional[str] = None
+    best_ms = float("inf")
+    for model_id, ms in _latency_ms.items():
+        if now - _latency_at.get(model_id, 0.0) > LATENCY_MAX_AGE_S or cooldown_remaining_s(model_id) > 0:
+            continue
+        if not is_listed(model_id) or (max_ms is not None and ms > max_ms):
+            continue
+        if ms < best_ms:
+            best, best_ms = model_id, ms
+    return best
+
+
 def default_model_id() -> str:
     return usable_free_model(settings.active_model_id) or ROUTER_MODEL_ID
 

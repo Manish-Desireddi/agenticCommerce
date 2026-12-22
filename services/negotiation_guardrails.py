@@ -256,9 +256,15 @@ def render_deal_message(unit_price: float, qty: int, list_price: float, accepted
     return f"Thank you for your offer. The best price we can offer today is ₹{price:,.2f} per unit{total_txt}."
 
 
+ROUND_CONCESSION = {1: 0.5, 2: 0.7}
+MAX_CONCESSION = 0.85
+
+
 def anchored_counter(ctx: DealContext, round_no: int = 1) -> BoundedDeal:
-    """Deterministic, floor-anchored counter used when the LLM is unavailable or unusable.
-    Concedes 50%/75%/100% of the gap between list and floor over rounds 1/2/3+."""
+    """Deterministic, floor-anchored counter.
+    Concedes 50% / 70% / 85% of the gap between list and floor over rounds 1 / 2 / 3+, and accepts an offer only
+    at or above this round's counter. The deepest price stays above the floor, so neither repeated counters nor
+    probing with accept/reject offers can reveal the floor."""
     list_p = float(ctx.list_price_inr)
     qty = int(ctx.requested_quantity)
     floor = ctx.floor
@@ -268,14 +274,13 @@ def anchored_counter(ctx: DealContext, round_no: int = 1) -> BoundedDeal:
             f"This item isn't open to price negotiation right now, so the listed price of ₹{list_p:,.2f} per unit applies.",
         )
     lo = floor.reservation_price_inr
+    fraction = ROUND_CONCESSION.get(int(round_no), MAX_CONCESSION)
+    counter = _r(max(lo, min(list_p, list_p - (list_p - lo) * fraction)))
     buyer = ctx.buyer_offer_inr
-    if buyer is not None and buyer >= lo:
+    if buyer is not None and buyer >= counter - 0.005:
         price = _r(min(float(buyer), list_p))
         return BoundedDeal(True, price, qty, [], [], render_deal_message(price, qty, list_p, True))
-    fraction = {1: 0.5, 2: 0.75}.get(int(round_no), 1.0)
-    price = _r(list_p - (list_p - lo) * fraction)
-    price = _r(max(lo, min(list_p, price)))
-    return BoundedDeal(False, price, qty, [], [], render_deal_message(price, qty, list_p, False))
+    return BoundedDeal(False, counter, qty, [], [], render_deal_message(counter, qty, list_p, False))
 
 
 STEP_UP_CONCESSION = 0.5

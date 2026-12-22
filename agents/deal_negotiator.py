@@ -17,7 +17,7 @@ import time
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
-from core.free_models import FreeModelRateLimited
+from core.free_models import FreeModelRateLimited, fastest_recent_model, record_latency, request_model_or_none
 from core.telemetry import log_debug_telemetry, trace_span
 from services.negotiation_guardrails import (
     BoundedDeal,
@@ -28,8 +28,8 @@ from services.negotiation_guardrails import (
 )
 
 # The price no longer waits on the model, so this only bounds how long a shopper waits for nicer wording.
-# Free models answer in 3-9s when they are not rate-limited.
-CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_WORDING_TIMEOUT_S", "9"))
+# Responsive free models answer in 2-5s; past 6s the template reply serves the shopper better than waiting.
+CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_WORDING_TIMEOUT_S", "6"))
 MAX_TOKENS = 400
 MIN_MESSAGE_CHARS = 20
 MAX_MESSAGE_CHARS = 500
@@ -128,12 +128,15 @@ class DealNegotiator:
         from core.cost_killswitch import DegradationTier
         return self._switch().get_active_tier(user_id) != DegradationTier.TIER_0_NORMAL
 
-    async def _generate(self, messages: List[Dict[str, str]], custom_api_key: Optional[str], timeout_s: float) -> Any:
+    async def _generate(self, messages: List[Dict[str, str]], custom_api_key: Optional[str], timeout_s: float,
+                        model_override: Optional[str] = None) -> Any:
         from core.llm_provider import DecodingProfile
+        extra = {"model_override": model_override} if model_override else {}
         # Plain text, no response_format: every free model can do it, including those without JSON mode.
         return await asyncio.wait_for(
             self._provider().generate(
                 messages=messages,
+                **extra,
                 temperature=0.3,
                 max_tokens=MAX_TOKENS,
                 allow_degrade=False,
@@ -215,6 +218,9 @@ class DealNegotiator:
         model: Optional[str] = None
         feedback: Optional[List[str]] = None
         deadline = time.perf_counter() + self.timeout_s
+        # A visitor's own pick is honoured as-is. Without one, the reply goes to whichever free model has answered
+        # fastest lately: the shared router often queues past the wording budget and leaves the template reply.
+        wording_model = None if request_model_or_none() else fastest_recent_model(max_ms=self.timeout_s * 800.0)
         with trace_span("agent.negotiator.word", {"round": int(round_no)}):
             for attempt in range(2):
                 remaining = deadline - time.perf_counter()
@@ -232,9 +238,12 @@ class DealNegotiator:
                         [{"role": "system", "content": _SYSTEM_PROMPT}, {"role": "user", "content": user_content}],
                         custom_api_key,
                         remaining,
+                        wording_model,
                     )
                 except (asyncio.TimeoutError, TimeoutError):
                     stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0
+                    if wording_model:
+                        record_latency(wording_model, stage_ms[f"call{attempt}"])
                     return self._result(deal, "RULES", start, failure="LLM_TIMEOUT", model=model, stage_ms=stage_ms)
                 except FreeModelRateLimited as exc:
                     stage_ms[f"call{attempt}"] = (time.perf_counter() - t_llm) * 1000.0

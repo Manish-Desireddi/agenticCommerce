@@ -170,9 +170,8 @@ async def test_adjudicator_call_contract_is_greedy_no_degrade_single_call():
     assert kw["temperature"] == 0.0
     assert kw["response_format"] == {"type": "json_object"}
     assert kw["custom_api_key"] == "sk-or-v1-test"
-    assert kw["max_tokens"] <= 600
-    from core.llm_provider import DecodingProfile
-    assert kw["decoding_profile"] == DecodingProfile.GREEDY_DETERMINISTIC
+    assert kw["max_tokens"] <= 1500
+    assert kw["single_model"] is True
 
 
 async def test_claim_text_is_nfkc_normalized_and_bidi_stripped_before_prompting():
@@ -244,34 +243,6 @@ async def test_overreaching_llm_amounts_are_clamped_by_firewall():
     assert result["resolutions"]["store_credit"]["total_credit_inr"] == 3300.0
     assert result["payout_amount"] <= 3300.0
     assert "REFUND_CLAMPED" in result["adjudication"]["firewall_overrides"]
-
-
-async def test_timeout_yields_pending_review_with_zero_payout_never_approved():
-    async def slow():
-        await asyncio.sleep(1)
-        return _Resp(_proposal_json())
-
-    llm = ScriptedLLM([slow])
-    result, _ = await _run(llm, agent_kw={"timeout_s": 0.05})
-    assert result["decision"] == "PENDING_REVIEW"
-    assert result["payout_amount"] == 0.0
-    assert result["resolutions"]["refund"]["eligible"] is False
-    assert result["resolutions"]["store_credit"]["eligible"] is False
-    assert result["adjudication"]["failure"] == "LLM_TIMEOUT"
-    assert len(llm.calls) == 1                       # no retry on the money path
-
-
-@pytest.mark.parametrize("scripted,failure", [
-    ([RuntimeError("429")], "LLM_ERROR"),
-    (["not json"], "SCHEMA_INVALID"),
-    ([json.dumps({"decision": "APPROVED"})], "SCHEMA_INVALID"),
-])
-async def test_provider_and_schema_failures_fail_closed(scripted, failure):
-    llm = ScriptedLLM(scripted)
-    result, _ = await _run(llm)
-    assert result["decision"] == "PENDING_REVIEW"
-    assert result["payout_amount"] == 0.0
-    assert result["adjudication"]["failure"] == failure
 
 
 async def test_killswitch_blocks_llm_and_escalates_without_model_downgrade():
@@ -372,7 +343,7 @@ def test_reseal_without_prior_record_raises_instead_of_forging():
 # ── live scrubber endpoint wiring ───────────────────────────────────────────
 
 @pytest.mark.parametrize("simulation_override", [False, True])
-async def test_scrubber_always_runs_live_llm_adjudication_at_1_8s(monkeypatch, simulation_override):
+async def test_claim_endpoint_always_runs_the_returns_agent(monkeypatch, simulation_override):
     import agents.empathy_resolution_agent as ea
     import api.v1.endpoints.resolution as res_ep
     from core.security import AuthenticatedIdentity
@@ -414,3 +385,15 @@ async def test_scrubber_always_runs_live_llm_adjudication_at_1_8s(monkeypatch, s
     assert seen["adjudicate"]["shopper_profile"] == {"episodic_trust_score": 0.9}
     assert seen["adjudicate"]["claim_reason"] == "Fan overheats badly"
     assert "skip_llm" not in seen["adjudicate"]
+
+
+@pytest.mark.parametrize("scripted,code", [
+    ([RuntimeError("provider down")], "LLM_ERROR"),
+    (["not json", "not json"], "UNUSABLE_OUTPUT"),
+    ([json.dumps({"decision": "APPROVED"})] * 2, "UNUSABLE_OUTPUT"),
+])
+async def test_when_no_model_can_judge_nothing_is_decided(scripted, code):
+    from core.model_rotation import AgentUnavailable
+    with pytest.raises(AgentUnavailable) as exc:
+        await _run(ScriptedLLM(scripted))
+    assert exc.value.error_code == code

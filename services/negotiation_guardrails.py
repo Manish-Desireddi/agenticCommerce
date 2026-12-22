@@ -2,12 +2,9 @@
 
   * The reservation floor is derived from real per-SKU unit cost (public.product_costs). With no cost
     row the floor is unavailable and the LIST PRICE IS HELD (fail-closed). No category ratio guesses.
-  * `price_deal` decides the deal (price, volume step-up, tranche split, alternative SKU) in code, so a
-    busy or slow free model can never block or skew a price; the model only writes the reply.
-  * `bound_deal` still clamps any model-proposed deal (kept for callers that let a model propose numbers):
-    every number is clamped by code. Prices can never go below the floor or above
-    list, quantity is the buyer's, alternatives must come from the retrieved candidate list and are
-    priced by the catalog, tranche splits respect the INR 40,000 settlement ceiling.
+  * `round_limit` sets the lowest price the negotiation agent may agree in a round; the agent decides the rest.
+  * `bound_deal` enforces the limits on whatever the model proposes: never below the limit or above list, quantity is
+    the buyer's, alternatives come from the retrieved list at catalog prices, splits respect the INR 40,000 ceiling.
   * `confidential_figures_in` is the output gate that keeps the floor/cost out of customer text.
 No I/O, no LLM, no clock.
 """
@@ -242,48 +239,19 @@ def confidential_figures_in(text: str, secrets: List[Optional[float]], allowed: 
     return reasons
 
 
-def render_deal_message(unit_price: float, qty: int, list_price: float, accepted: bool) -> str:
-    """Deterministic customer message quoting only prices we actually offer (no floor, cost or margin)."""
-    price = _r(unit_price)
-    if accepted:
-        total_txt = f" (₹{price * qty:,.2f} for {qty} units)" if qty > 1 else ""
-        return f"Good news, we can accept your offer of ₹{price:,.2f} per unit{total_txt}."
-    savings = _r((list_price - price) * qty)
-    if qty > 1:
-        total_txt = f" (₹{price * qty:,.2f} for {qty} units, saving you ₹{savings:,.2f})"
-    else:
-        total_txt = f", saving you ₹{savings:,.2f}"
-    return f"Thank you for your offer. The best price we can offer today is ₹{price:,.2f} per unit{total_txt}."
-
-
 ROUND_CONCESSION = {1: 0.5, 2: 0.7}
 MAX_CONCESSION = 0.85
 
 
-def anchored_counter(ctx: DealContext, round_no: int = 1) -> BoundedDeal:
-    """Deterministic, floor-anchored counter.
-    Concedes 50% / 70% / 85% of the gap between list and floor over rounds 1 / 2 / 3+, and accepts an offer only
-    at or above this round's counter. The deepest price stays above the floor, so neither repeated counters nor
-    probing with accept/reject offers can reveal the floor."""
+def round_limit(ctx: DealContext, round_no: int = 1) -> float:
+    """The lowest unit price the agent may agree this round: 50% / 70% / 85% of the gap between list and floor over
+    rounds 1 / 2 / 3+. It stays above the floor, so no sequence of offers can reveal the floor."""
     list_p = float(ctx.list_price_inr)
-    qty = int(ctx.requested_quantity)
-    floor = ctx.floor
-    if floor.hold_reason:
-        return BoundedDeal(
-            False, _r(list_p), qty, [], [floor.hold_reason],
-            f"This item isn't open to price negotiation right now, so the listed price of ₹{list_p:,.2f} per unit applies.",
-        )
-    lo = floor.reservation_price_inr
+    if ctx.floor.hold_reason:
+        return _r(list_p)
+    lo = ctx.floor.reservation_price_inr
     fraction = ROUND_CONCESSION.get(int(round_no), MAX_CONCESSION)
-    counter = _r(max(lo, min(list_p, list_p - (list_p - lo) * fraction)))
-    buyer = ctx.buyer_offer_inr
-    if buyer is not None and buyer >= counter - 0.005:
-        price = _r(min(float(buyer), list_p))
-        return BoundedDeal(True, price, qty, [], [], render_deal_message(price, qty, list_p, True))
-    return BoundedDeal(False, counter, qty, [], [], render_deal_message(counter, qty, list_p, False))
-
-
-STEP_UP_CONCESSION = 0.5
+    return _r(max(lo, min(list_p, list_p - (list_p - lo) * fraction)))
 
 
 def quoted_amounts_in(text: str) -> List[float]:
@@ -295,51 +263,6 @@ def quoted_amounts_in(text: str) -> List[float]:
         except ValueError:
             continue
     return found
-
-
-def price_deal(ctx: DealContext, round_no: int = 1) -> BoundedDeal:
-    """The whole deal, decided in code: the anchored counter plus the extra options that fit this buyer.
-    No option goes below the floor or above list; the step-up never exceeds stock."""
-    base = anchored_counter(ctx, round_no)
-    if ctx.floor.hold_reason:
-        return base
-    lo = ctx.floor.reservation_price_inr
-    list_p = float(ctx.list_price_inr)
-    price = base.unit_price_inr
-    qty = base.quantity
-    offers: List[Dict[str, Any]] = []
-
-    step_qty = min(int(ctx.stock_quantity), max(qty + 1, qty * 2))
-    step_unit = _r(max(lo, price - (price - lo) * STEP_UP_CONCESSION))
-    if step_qty > qty and step_unit <= price - 1.0:
-        offers.append({
-            "kind": "VOLUME_STEP_UP",
-            "unit_price_inr": step_unit,
-            "quantity": step_qty,
-            "total_inr": _r(step_unit * step_qty),
-            "total_savings_inr": _r((list_p - step_unit) * step_qty),
-            "discount_pct": round((list_p - step_unit) / list_p * 100.0, 1) if list_p > 0 else 0.0,
-            "rationale": "Lower unit price for a larger order.",
-        })
-
-    split = tranche_offer(price, qty)
-    if split:
-        split["rationale"] = "Same price, paid in interest-free parts."
-        offers.append(split)
-
-    budget = float(ctx.buyer_offer_inr) if ctx.buyer_offer_inr is not None else price
-    in_budget = [a for a in ctx.alternatives if 0 < float(a.get("price_inr") or 0.0) <= budget]
-    if not base.accepted and in_budget:
-        alt = max(in_budget, key=lambda a: float(a.get("price_inr") or 0.0))
-        offers.append({
-            "kind": "ALTERNATIVE_SKU",
-            "product_id": str(alt.get("id")),
-            "title": str(alt.get("title") or ""),
-            "unit_price_inr": _r(float(alt.get("price_inr") or 0.0)),
-            "quantity": qty,
-            "rationale": "A similar item within the buyer's budget.",
-        })
-    return BoundedDeal(base.accepted, price, qty, offers, list(base.overrides), base.message)
 
 
 def tranche_offer(unit_price: float, quantity: int, tranche_count: int = 3) -> Optional[Dict[str, Any]]:

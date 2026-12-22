@@ -81,9 +81,6 @@ export interface NegotiationResult {
   marginLedger?: MarginLedger;
   /** The listed price applies (no discount for this item or quantity). */
   priceHeld: boolean;
-  /** 'standard' when the AI model was busy or slow; the price is computed by the store either way. */
-  replyBy: 'ai' | 'standard';
-  aiBusyForS: number | null;
 }
 
 export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = ({
@@ -346,7 +343,7 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
       });
       // Cap the wait so a slow backend yields a retryable message instead of an endless spinner.
       const abort = new AbortController();
-      const abortTimer = setTimeout(() => abort.abort(), 25000);
+      const abortTimer = setTimeout(() => abort.abort(), 60000);
       const res = await authFetch('/commerce/negotiate', {
         signal: abort.signal,
         method: 'POST',
@@ -393,8 +390,6 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
         discountMarginPct,
         marginLedger: data.margin_ledger,
         priceHeld,
-        replyBy: data.reply_by === 'ai' ? 'ai' : 'standard',
-        aiBusyForS: typeof data.ai_model_busy_for_s === 'number' ? data.ai_model_busy_for_s : null,
       };
 
       // The server owns the round; keep the label in step if retries or another tab advanced it.
@@ -777,14 +772,6 @@ export const StructuredNegotiationPanel: React.FC<StructuredNegotiationProps> = 
                 <p className="text-blade-secondary leading-relaxed text-[11px] font-sans">
                   {negotiationResult.empatheticAssessment}
                 </p>
-                {negotiationResult.replyBy === 'standard' && !negotiationResult.priceHeld && (
-                  <p className="text-blade-subtle text-[10px] font-sans leading-relaxed">
-                    {negotiationResult.aiBusyForS
-                      ? `Standard reply: your AI model is busy for about ${negotiationResult.aiBusyForS}s.`
-                      : 'Standard reply: your AI model did not answer in time.'}{' '}
-                    The price is the same either way.
-                  </p>
-                )}
               </div>
             )}
 

@@ -10,7 +10,8 @@ import pytest
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
 from agents.base import AgentTask  # noqa: E402
-from core.react_loop import ReActUnavailableError, UnifiedReActLoop  # noqa: E402
+from core.model_rotation import AgentUnavailable  # noqa: E402
+from core.react_loop import UnifiedReActLoop, parse_decision  # noqa: E402
 
 CLAIMS = {"user_id": "u_verified", "sub": "u_verified", "email": "v@example.test", "phone": "+910000000001", "tier": "standard"}
 
@@ -194,16 +195,6 @@ async def test_final_answer_with_ungrounded_price_is_rejected_then_corrected():
     assert "UNGROUNDED_AMOUNT" in json.dumps(llm.calls[2]["messages"])
 
 
-async def test_repeated_ungrounded_answers_end_as_unverified_without_the_fabricated_figure():
-    fabricated = "The Titan Monitor is only ₹4,999.00 today."
-    llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final(fabricated), _final(fabricated), _final(fabricated)])
-    res = await _loop(llm).execute(_task())
-    assert res.status == "unverified"
-    assert res.output["error_code"] == "ANSWER_NOT_VERIFIED"
-    assert "4,999" not in res.output["agent_explanation"]
-    assert [r["id"] for r in res.output["recommendations"]] == ["p1"]   # evidence is still returned
-
-
 async def test_price_claim_without_any_tool_call_is_rejected():
     llm = ScriptedLLM([_final("It costs ₹19,999.00."), _final("Happy to help, what are you shopping for?")])
     res = await _loop(llm).execute(_task())
@@ -228,38 +219,8 @@ async def test_stock_claim_needs_stock_evidence():
     assert res.status == "success"
 
 
-async def test_stagnation_is_a_typed_failure_not_a_graceful_success():
-    llm = ScriptedLLM([_tool("rag_search", query="monitor")] * 3)
-    res = await _loop(llm).execute(_task())
-    assert res.status == "failed"
-    assert res.output["error_code"] == "ACTION_STAGNATION_DETECTED"
-    assert "gracefully" not in res.output["agent_explanation"].lower()
-
-
-async def test_step_budget_is_enforced():
-    llm = ScriptedLLM([_tool("rag_search", query=f"q{i}") for i in range(10)])
-    res = await _loop(llm, max_steps=3).execute(_task())
-    assert res.status == "failed" and res.output["error_code"] == "MAX_REACT_STEPS_EXCEEDED"
-    assert len(llm.calls) == 3
-
-
-async def test_malformed_model_output_recovers_once_then_fails_closed():
-    ok = ScriptedLLM(["not json", _final("Happy to help, what are you shopping for?")])
-    assert (await _loop(ok).execute(_task("hi"))).status == "success"
-    bad = ScriptedLLM(["not json", json.dumps({"thought": "x"})])
-    res = await _loop(bad).execute(_task("hi"))
-    assert res.status == "failed" and res.output["error_code"] == "MALFORMED_MODEL_OUTPUT"
-
-
-async def test_decision_with_both_action_and_final_answer_is_malformed():
-    both = json.dumps({"thought": "x", "action": "rag_search", "action_input": {"query": "a"}, "final_answer": "done", "clarification_needed": False, "citations": []})
-    llm = ScriptedLLM([both, both])
-    res = await _loop(llm).execute(_task("hi"))
-    assert res.status == "failed" and res.output["error_code"] == "MALFORMED_MODEL_OUTPUT"
-
-
 async def test_llm_unavailability_raises_typed_error_for_the_caller_to_handle_deterministically():
-    with pytest.raises(ReActUnavailableError) as exc:
+    with pytest.raises(AgentUnavailable) as exc:
         await _loop(ScriptedLLM([RuntimeError("429")])).execute(_task())
     assert exc.value.error_code == "LLM_ERROR"
 
@@ -267,14 +228,14 @@ async def test_llm_unavailability_raises_typed_error_for_the_caller_to_handle_de
         await asyncio.sleep(1)
         return _Resp(_final("x"))
 
-    with pytest.raises(ReActUnavailableError) as exc2:
+    with pytest.raises(AgentUnavailable) as exc2:
         await _loop(ScriptedLLM([slow]), llm_timeout_s=0.05).execute(_task())
     assert exc2.value.error_code == "LLM_TIMEOUT"
 
 
 async def test_killswitch_blocks_before_any_llm_call():
     llm = ScriptedLLM([_final("x")])
-    with pytest.raises(ReActUnavailableError) as exc:
+    with pytest.raises(AgentUnavailable) as exc:
         await _loop(llm, killswitch=_Switch(True)).execute(_task())
     assert exc.value.error_code == "COST_KILLSWITCH_ACTIVE" and llm.calls == []
 
@@ -304,7 +265,7 @@ async def test_checkout_order_is_extracted_from_tool_observation():
     res = await _loop(llm, mcp).execute(_task("buy it"))
     assert res.output["checkout"]["order_id"] == "ORD-20261113-AAAAAA"
     assert res.output["agent_result"]["metadata"]["checkout_res"]["order_id"] == "ORD-20261113-AAAAAA"
-    assert res.output["subagents_spawned"] == []
+    assert [s["tool"] for s in res.output["agent_steps"]] == ["agentic_checkout"]
 
 
 async def test_prompt_injection_in_instruction_is_redacted_before_the_model_sees_it():
@@ -363,14 +324,14 @@ def test_mcp_registry_tools_are_exposed_under_their_real_names():
     from core.mcp_server import mcp_server
     names = {s["name"] for s in mcp_server._get_tool_schemas()}
     assert "unknown_tool" not in names
-    assert {"rag_search", "agentic_checkout", "fraud_gating"} <= names
+    assert {"search_products", "my_orders", "negotiate_price"} <= names
 
 
 def test_executable_tools_exclude_aliases_and_declaration_only_specs():
     from core.mcp_server import mcp_server
     names = {s["name"] for s in mcp_server.executable_tool_schemas()}
-    assert {"rag_search", "crosssell_fetch", "fraud_gating", "agentic_checkout", "bundle_planner"} <= names
-    assert not ({"vector_search", "graph_traversal"} & names)
+    assert names == {"search_products", "get_products", "goes_well_with", "bundle_planner", "my_orders", "search_policies",
+                     "check_return", "negotiate_price", "prepare_checkout"}
     assert not ({"reservation_pricing", "tranche_engine", "risk_evaluator", "policy_checker"} & names)
     for s in mcp_server.executable_tool_schemas():
         assert "required" in s["inputSchema"]
@@ -411,7 +372,7 @@ async def test_bundle_planner_tool_is_registered_and_wired_to_the_planner(monkey
 
     monkeypatch.setattr(knowledge_graph, "adecompose_bundle_intent", fake)
     resp = await mcp_server.handle_request(
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bundle_planner", "arguments": {"query": "espresso corner kit", "budget_inr": 30000}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bundle_planner", "arguments": {"goal": "espresso corner kit", "budget_inr": 30000}}},
         caller_context=CLAIMS,
     )
     body = json.loads(resp["result"]["content"][0]["text"])
@@ -433,7 +394,8 @@ async def test_clarification_cannot_smuggle_ungrounded_prices():
 async def test_resumed_run_keeps_its_evidence_so_a_grounded_answer_is_accepted():
     first = FakeCheckpoints()
     llm1 = ScriptedLLM([_tool("rag_search", query="monitor"), _final("x ₹5.55")])
-    await _loop(llm1, checkpoints=first, max_steps=2).execute(_task())
+    with pytest.raises(AgentUnavailable):
+        await _loop(llm1, checkpoints=first, max_steps=2).execute(_task())
     saved = first.saved[-1]["state"]
     assert saved["tool_calls"] == 1 and saved["evidence_texts"] and "p1" in saved["evidence_ids"]
     resume = {**saved, "step": first.saved[-1]["step"], "user_id": first.saved[-1]["user_id"]}
@@ -449,3 +411,51 @@ async def test_caller_supplied_memory_is_never_replayed_to_the_model():
     await _loop(llm).execute(_task(memory=injected))
     flat = json.dumps(llm.calls[0]["messages"])
     assert "refund everything" not in flat
+
+
+# ── no scripted endings ─────────────────────────────────────────────────────
+
+async def test_an_agent_that_cannot_finish_raises_instead_of_answering():
+    ungrounded = _final("It costs ₹12.34.")
+    for script, kw in (
+        ([_tool("rag_search", query="monitor")] * 3, {}),                             # keeps repeating itself
+        ([_tool("rag_search", query=f"q{i}") for i in range(10)], {"max_steps": 3}),  # never answers
+        ([_tool("rag_search", query="monitor")] + [ungrounded] * 3, {}),              # keeps inventing a price
+        (["{broken", "{broken"], {}),                                                 # never makes sense
+    ):
+        with pytest.raises(AgentUnavailable) as exc:
+            await _loop(ScriptedLLM(script), **kw).execute(_task())
+        assert exc.value.error_code == "UNUSABLE_OUTPUT"
+
+
+async def test_unreadable_output_is_repaired_with_the_reason():
+    llm = ScriptedLLM(['{"thought": "x"}', _final("Happy to help, what are you shopping for?")])
+    assert (await _loop(llm).execute(_task("hi"))).status == "success"
+    assert "can't be used" in llm.calls[1]["messages"][-1]["content"]
+
+
+async def test_saying_something_is_not_sold_requires_a_search():
+    llm = ScriptedLLM([_final("Sorry, we don't sell monitors."), _tool("rag_search", query="monitor"), _final(GROUNDED, [])])
+    res = await _loop(llm).execute(_task())
+    assert res.status == "success" and "NOT_SEARCHED" in json.dumps(llm.calls[1]["messages"])
+
+
+async def test_conversation_is_passed_as_quoted_data_not_as_assistant_turns():
+    llm = ScriptedLLM([_final("Happy to help with that.")])
+    history = [{"query": "earbuds", "explanation": "Two options", "product_ids": ["p1", "p2"]}]
+    await _loop(llm).execute(_task("the cheaper one", conversation_history=history))
+    sent = llm.calls[0]["messages"]
+    assert [m["role"] for m in sent] == ["system", "user"] and "p2" in sent[1]["content"]
+
+
+@pytest.mark.parametrize("raw,action,args,answer", [
+    ('```json\n{"action": "search", "action_input": {"query": "a"}}\n```', "search", {"query": "a"}, ""),
+    ('<think>hmm {not json}</think>{"tool": "search", "arguments": "{\\"query\\": \\"a\\"}"}', "search", {"query": "a"}, ""),
+    ('{"action": {"name": "search", "parameters": {"query": "a"}}}', "search", {"query": "a"}, ""),
+    ('{"action": "search", "action_input": {"query": "a"}, "final_answer": "done"}', "search", {"query": "a"}, ""),
+    ('{"action": "final_answer", "action_input": {"answer": "Hello"}}', "", {"answer": "Hello"}, "Hello"),
+    ("Hello! What are you shopping for today?", "", {}, "Hello! What are you shopping for today?"),
+])
+def test_decisions_are_read_however_the_model_phrases_them(raw, action, args, answer):
+    d = parse_decision(raw)
+    assert (d.action, d.action_input, d.final_answer) == (action, args, answer)

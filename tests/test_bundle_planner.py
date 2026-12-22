@@ -13,6 +13,7 @@ import pytest
 
 sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
 
+from core.model_rotation import AgentUnavailable  # noqa: E402
 from retrieval.bundle_planner import BundlePlanner, looks_like_multi_item_goal  # noqa: E402
 
 
@@ -126,7 +127,7 @@ async def test_planner_and_selector_calls_are_greedy_non_degradable_and_see_the_
     assert first["kwargs"]["allow_degrade"] is False and first["kwargs"]["min_tier"] == "standard"
     assert first["kwargs"]["temperature"] == 0.0
     assert first["kwargs"]["custom_api_key"] == "sk-or-v1-test"
-    assert first["kwargs"]["response_format"] == {"type": "json_object"}
+    assert first["kwargs"]["single_model"] is True
     sent = first["messages"][-1]["content"]
     assert "espresso corner" in sent and "30000" in sent.replace(",", "")
     # the selector sees the retrieved candidates, not a hardcoded list
@@ -149,34 +150,6 @@ async def test_non_bundle_query_returns_none_without_retrieval():
     llm = ScriptedLLM([_plan(is_bundle=False, slots=[])])
     result = await _build(_planner(llm, retriever=_retriever(log=log)), query="espresso machine")
     assert result is None and log == []
-
-
-@pytest.mark.parametrize("scripted", [
-    [RuntimeError("429")],
-    ["not json"],
-    [json.dumps({"is_bundle": True, "bundle_name": "x", "slots": [{"slot": "A", "search_query": "a", "budget_ratio": 1.0}]})],  # <2 slots
-])
-async def test_planner_failure_returns_none_never_a_canned_bundle(scripted):
-    log = []
-    result = await _build(_planner(ScriptedLLM(scripted), retriever=_retriever(log=log)))
-    assert result is None and log == []
-
-
-async def test_planner_timeout_returns_none():
-    async def slow():
-        await asyncio.sleep(1)
-        return _Resp(_plan())
-
-    llm = ScriptedLLM([slow])
-    planner = BundlePlanner(llm=llm, killswitch=_Switch(False), retriever=_retriever(), timeout_s=0.05)
-    assert await planner.build(query="espresso corner kit", budget=30000.0, graph=FakeGraph()) is None
-    assert len(llm.calls) == 1
-
-
-async def test_killswitch_blocks_planning():
-    llm = ScriptedLLM([_plan()])
-    result = await _build(_planner(llm, killswitch=_Switch(True)))
-    assert result is None and llm.calls == []
 
 
 async def test_slot_with_no_in_budget_candidates_refuses_the_whole_bundle():
@@ -286,3 +259,28 @@ async def test_knowledge_graph_async_entrypoint_delegates_to_the_planner(monkeyp
     assert out["bundle_name"] == "X"
     assert seen["budget"] == 45000.0 and seen["graph"] is knowledge_graph
     assert seen["user_id"] == "u9" and seen["custom_api_key"] == "k"
+
+
+@pytest.mark.parametrize("scripted,code", [
+    ([RuntimeError("provider down")], "LLM_ERROR"),
+    (["not json", "still not json"], "UNUSABLE_OUTPUT"),
+    ([json.dumps({"is_bundle": True, "bundle_name": "x", "slots": [{"slot": "A", "search_query": "a", "budget_ratio": 1.0}]})] * 2, "UNUSABLE_OUTPUT"),
+])
+async def test_when_no_model_can_plan_the_planner_says_so_and_retrieves_nothing(scripted, code):
+    log = []
+    with pytest.raises(AgentUnavailable) as exc:
+        await _build(_planner(ScriptedLLM(scripted), retriever=_retriever(log=log)))
+    assert exc.value.error_code == code and log == []
+
+
+async def test_an_unusable_plan_is_repaired_with_the_reason():
+    llm = ScriptedLLM(["Sure! Here is a plan.", _plan(), _select()])
+    assert (await _build(_planner(llm)))["bundle_name"] == "Home Espresso Corner"
+    assert "can't be used" in llm.calls[1]["messages"][-1]["content"]
+
+
+async def test_killswitch_blocks_planning():
+    llm = ScriptedLLM([_plan()])
+    with pytest.raises(AgentUnavailable):
+        await _build(_planner(llm, killswitch=_Switch(True)))
+    assert llm.calls == []

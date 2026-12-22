@@ -127,76 +127,16 @@ async def test_resolution_agent_benchmark_matrix():
 # #08: AI WORKBENCH RETRIEVAL & FAST-PATH BENCHMARK MATRIX
 # =============================================================================
 
-@pytest.mark.asyncio
-async def test_workbench_fast_path_and_retrieval_matrix(auth_headers):
-    """
-    Evaluates 12+ prompts across In-Catalog Exact, Semantic/Bundle, and Out-of-Catalog Absent.
-    Asserts fast-path latency on queries and zero-hallucination refusal on absent items.
-    """
-    prompts = [
-        # In-Catalog Exact
-        ("Titan 34", "EXACT", True),
-        ("Raw Selvedge Denim", "EXACT", True),
-        ("Whole Pasteurized A2 Milk", "EXACT", True),
-        ("Continuous Pulse Sleep Tracker", "EXACT", True),
-
-        # In-Catalog Semantic / Bundle
-        ("A2 cow milk 10 minute delivery", "SEMANTIC_BUNDLE", True),
-        ("wireless sleep tracker band", "SEMANTIC_BUNDLE", True),
-        ("curved ultrawide gaming display", "SEMANTIC_BUNDLE", True),
-        ("GeForce RTX 4090 GPU", "SEMANTIC_BUNDLE", True),
-
-        # Out-of-Catalog / Absent
-        ("helicopter turbine", "ABSENT", False),
-        ("prescription medicine", "ABSENT", False),
-        ("PS5 disc drive", "ABSENT", False),
-        ("rocket fuel liquid propellant", "ABSENT", False),
-    ]
-
-    transport = ASGITransport(app=app)
-    latencies = []
-    results = []
-
-    async with AsyncClient(transport=transport, base_url="http://test") as client:
-        # Pre-warm connection and embedding caches
-        await client.post(
-            "/api/v1/commerce/chat",
-            json={"query": "Titan 34", "action": "assist", "session_id": "bench_warm"},
-            headers=auth_headers
-        )
-
-        for query, q_type, should_find in prompts:
-            t0 = time.perf_counter()
-            resp = await client.post(
-                "/api/v1/commerce/chat",
-                json={"query": query, "action": "assist", "session_id": "bench_sess_01"},
-                headers=auth_headers
-            )
-            lat = (time.perf_counter() - t0) * 1000.0
-            latencies.append(lat)
-
-            assert resp.status_code == 200, f"Query failed {resp.status_code}: {query}"
-            data = resp.json()
-            output = data.get("output", {})
-            recs = output.get("recommendations", [])
-
-            if should_find:
-                assert len(recs) > 0, f"Expected matching items for '{query}'"
-            else:
-                # Absent item should return empty recommendations and zero-hallucination refusal
-                assert len(recs) == 0, f"Expected 0 recommendations for absent query '{query}', got {len(recs)}"
-                assert output.get("refused_out_of_catalog") is True or "not found" in output.get("agent_explanation", "").lower() or "no direct" in output.get("agent_explanation", "").lower()
-
-            results.append({
-                "query": query,
-                "type": q_type,
-                "matches": len(recs),
-                "latency_ms": round(lat, 2)
-            })
-
-    p50 = float(np.percentile(latencies, 50))
-    p95 = float(np.percentile(latencies, 95))
-    print(f"\n[BENCHMARK #08 Workbench Matrix] Completed {len(results)} tests | p50: {p50:.2f}ms | p95: {p95:.2f}ms")
+@pytest.mark.parametrize("query,sold", [
+    ("Titan 34", True), ("Raw Selvedge Denim", True), ("Whole Pasteurized A2 Milk", True), ("Continuous Pulse Sleep Tracker", True),
+    ("wireless sleep tracker band", True), ("curved ultrawide gaming display", True), ("GeForce RTX 4090 GPU", True),
+    ("helicopter turbine", False), ("prescription medicine", False), ("PS5 disc drive", False), ("rocket fuel liquid propellant", False),
+])
+async def test_catalog_search_tool_finds_what_is_sold_and_nothing_else(query, sold):
+    from agents.tools import search_products_tool
+    found = await search_products_tool(query=query)
+    assert bool(found["items"]) is sold
+    assert sold or found["note"]
 
 
 # =============================================================================
@@ -204,7 +144,7 @@ async def test_workbench_fast_path_and_retrieval_matrix(auth_headers):
 # =============================================================================
 
 @pytest.mark.asyncio
-async def test_negotiator_agent_matrix(auth_headers, standard_auth_headers):
+async def test_negotiator_agent_matrix(auth_headers, standard_auth_headers, bargaining_model):
     """
     Evaluates /api/v1/commerce/negotiate across lowball <50% MRP rejection,
     loyalty tiers, bulk elasticity, and < ₹1,000 item gating.

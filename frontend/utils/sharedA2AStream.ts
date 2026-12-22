@@ -28,62 +28,6 @@ export interface SpanTelemetry {
   metadata?: Record<string, string | number>;
 }
 
-export const DEFAULT_PIPELINE_SPANS: SpanTelemetry[] = [
-  {
-    id: 'sp_gw_01',
-    name: 'gateway.security_and_pii',
-    parentId: null,
-    latencyMs: 1.8,
-    status: 'OK',
-    details: 'PII Sanitization & JWT Identity Bound'
-  },
-  {
-    id: 'sp_rt_02',
-    name: 'routing.intent_and_triage',
-    parentId: 'sp_gw_01',
-    latencyMs: 4.2,
-    status: 'OK',
-    details: 'Semantic StrategyManager Classification'
-  },
-  {
-    id: 'sp_mem_03',
-    name: 'memory.three_tier_hydration',
-    parentId: 'sp_rt_02',
-    latencyMs: 3.1,
-    status: 'OK',
-    details: 'L1 Working + L2 Episodic + L3 Semantic Facts'
-  },
-  {
-    id: 'sp_rag_04',
-    name: 'retrieval.hybrid_crag_pipeline',
-    parentId: 'sp_mem_03',
-    latencyMs: 14.6,
-    status: 'OK',
-    details: 'pgvector Dense + GIN FTS + 4-Hop Graph'
-  },
-  {
-    id: 'sp_inf_05',
-    name: 'inference.decode_and_generation',
-    parentId: 'sp_rag_04',
-    latencyMs: 182.4,
-    status: 'OK',
-    details: 'Speculative 8B-Draft -> Frontier Cascade',
-    metadata: {
-      profile: 'GREEDY_DETERMINISTIC',
-      cached_prefix: '100%',
-      ttft_ms: 112
-    }
-  },
-  {
-    id: 'sp_chk_06',
-    name: 'verification.maker_checker_judge',
-    parentId: 'sp_inf_05',
-    latencyMs: 22.8,
-    status: 'OK',
-    details: '4-Pillar Commercial LLM Judge + DPO Flywheel'
-  }
-];
-
 export interface SharedStreamState {
   snapshot: TelemetrySnapshot;
   isOnline: boolean;
@@ -108,7 +52,7 @@ class SharedA2AStreamManager {
     lastUpdated: null,
     events: [],
     subagents: [],
-    spans: DEFAULT_PIPELINE_SPANS,
+    spans: [],
   };
 
   constructor() {
@@ -265,7 +209,7 @@ class SharedA2AStreamManager {
               status: ((m.status || 'SUCCESS').toUpperCase()) as any,
               output_summary: `Subagent ${m.name || 'worker'} active`,
               latency_ms: m.latency_ms || 0,
-              confidence_score: m.confidence_score ?? payload.confidence_score ?? m.confidence ?? (m.status === 'error' ? 0.42 : Math.min(0.99, Math.max(0.70, Number((0.82 + ((m.latency_ms || 100) % 15) / 100).toFixed(2))))),
+              confidence_score: m.confidence_score,
             }));
             nextSubagents = [...nextSubagents, ...formatted].slice(-30);
           }

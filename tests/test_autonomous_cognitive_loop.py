@@ -13,7 +13,7 @@ from core.mcp_server import mcp_server, CORE_TOOL_SPECS
 from core.mcp_client import mcp_client
 from core.shadow_router import shadow_router
 from retrieval.knowledge_graph import knowledge_graph
-from agents.swarm import DYNAMIC_AGENT_REGISTRY, compute_user_loyalty
+from agents.swarm import MarginOptimizerAgent
 
 
 @pytest.mark.asyncio
@@ -60,7 +60,7 @@ async def test_declarative_mcp_tool_specs():
 async def test_negotiator_dynamic_reservation_pricing(seed_product_costs):
     """Verify MarginOptimizerAgent derives the floor from real unit cost and holds list price otherwise."""
     seed_product_costs({"prod_wea_1004": 2600.0})
-    optimizer = DYNAMIC_AGENT_REGISTRY.get("margin_optimizer")
+    optimizer = MarginOptimizerAgent()
     assert optimizer is not None
 
     # Wearable with a loaded unit cost: floor derives from cost, not a category guess
@@ -166,56 +166,6 @@ async def test_discovery_bundle_decomposition_and_4hop_compatibility(monkeypatch
     assert compat_valid["all_compatible"] is True
 
 
-def test_treasury_settlement_and_tranche_escrow():
-    """Verify TreasurySettlementAgent enforces <= ₹40,000 ceiling, 3-tranche escrow, and GST breakdown."""
-    treasury = DYNAMIC_AGENT_REGISTRY.get("treasury_settlement")
-    assert treasury is not None
-
-    # Valid tranche request (₹36,000 <= ₹40,000)
-    res_ok = treasury.handle_schedule_tranches({
-        "total_amount_inr": 36000.0,
-        "hsn_code": "8471",
-        "gst_rate": 0.18
-    })
-    assert res_ok["status"] == "approved"
-    assert len(res_ok["tranches"]) == 3
-    assert res_ok["tranches"][0]["amount_inr"] == 12000.0
-    assert res_ok["tranches"][1]["amount_inr"] == 12000.0
-    assert res_ok["tranches"][2]["amount_inr"] == 12000.0
-    assert res_ok["tax_breakdown"]["itc_eligible"] is True
-
-    # Breach ceiling (> ₹40,000)
-    res_breach = treasury.handle_schedule_tranches({
-        "total_amount_inr": 45000.0
-    })
-    assert res_breach["status"] == "rejected"
-    assert res_breach["cap_exceeded"] is True
-
-
-@pytest.mark.asyncio
-async def test_risk_guardrail_agent():
-    """Verify RiskGuardrailAgent checks reservation floors and episodic trust."""
-    risk_agent = DYNAMIC_AGENT_REGISTRY.get("risk_guardrail")
-    assert risk_agent is not None
-
-    # Breach floor
-    breach = await risk_agent.handle_evaluate_guardrails({
-        "offer_price": 2000.0,
-        "reservation_floor": 2500.0,
-        "user_id": "usr_normal"
-    })
-    assert breach["guardrail_passed"] is False
-    assert breach["violation"] == "BELOW_RESERVATION_FLOOR"
-
-    # Pass floor
-    passed = await risk_agent.handle_evaluate_guardrails({
-        "offer_price": 3200.0,
-        "reservation_floor": 2500.0,
-        "user_id": "usr_normal"
-    })
-    assert passed["guardrail_passed"] is True
-
-
 @pytest.mark.asyncio
 async def test_shadow_router_llm_judge_and_dpo():
     """Verify non-blocking LLM-as-a-Judge evaluation and DPO preference logging."""
@@ -233,7 +183,7 @@ async def test_shadow_router_llm_judge_and_dpo():
 @pytest.mark.asyncio
 async def test_sku_without_cost_row_holds_list_price_fail_closed():
     """No product_costs row => floor unavailable, list price held, zero discount (no category COGS guesses)."""
-    optimizer = DYNAMIC_AGENT_REGISTRY.get("margin_optimizer")
+    optimizer = MarginOptimizerAgent()
     res = await optimizer.handle_reserve_floor({
         "product_id": "prod_wea_no_cost_row",
         "price_inr": 3999.0,

@@ -20,13 +20,14 @@ from typing import Any, Coroutine, Dict, List, Literal, Optional, Set, Tuple
 
 from pydantic import BaseModel, Field, ValidationError, field_validator
 
+from core.model_rotation import AgentUnavailable, UnusableReply, ask_model, first_json_object
 from core.telemetry import log_debug_telemetry, trace_span
 from services.statutory_firewall import AdjudicationProposal as BaseAdjudicationProposal
 
 EMPATHY_ELIGIBLE_DECISIONS = frozenset({"REJECTED", "PENDING_REVIEW", "CONDITIONAL_OFFER"})
-CALL_TIMEOUT_S = 1.8
-TOTAL_BUDGET_S = 2.5
-MAX_TOKENS = 220
+CALL_TIMEOUT_S = 18.0     # one attempt by one free model (they answer in 3-15s)
+TOTAL_BUDGET_S = 40.0     # all attempts, including switching models
+MAX_TOKENS = 700
 MIN_MESSAGE_CHARS = 40
 MAX_MESSAGE_CHARS = 600
 
@@ -319,7 +320,7 @@ def _build_messages(verdict: Dict[str, Any], feedback: Optional[List[str]] = Non
 
 # ── Cognitive adjudication (LLM proposes; services.statutory_firewall disposes) ──
 
-ADJUDICATION_MAX_TOKENS = 500
+ADJUDICATION_MAX_TOKENS = 1200
 MAX_CLAIM_CHARS = 800
 _INVISIBLE_RE = re.compile(f"[{_INVISIBLE_CHARS}]")
 
@@ -382,6 +383,8 @@ def build_adjudication_envelope(
     from services.statutory_firewall import (
         APPAREL_MAX_DAYS,
         PERISHABLE_MAX_DAYS,
+        REFUND_MAX_DAYS,
+        STORE_CREDIT_MAX_DAYS,
         STORE_CREDIT_CEILING_PCT,
         WARRANTY_MAX_DAYS,
     )
@@ -416,6 +419,8 @@ def build_adjudication_envelope(
             "max_store_credit_inr": round(price * STORE_CREDIT_CEILING_PCT / 100.0, 2),
             "perishable_window_days": PERISHABLE_MAX_DAYS,
             "apparel_window_days": APPAREL_MAX_DAYS,
+            "refund_window_days": REFUND_MAX_DAYS,
+            "store_credit_window_days": STORE_CREDIT_MAX_DAYS,
             "warranty_window_days": WARRANTY_MAX_DAYS,
         },
     }
@@ -463,44 +468,26 @@ class EmpathyResolutionAgent:
             log_debug_telemetry("killswitch_unavailable", {"error": type(exc).__name__})
             return "KILLSWITCH_UNAVAILABLE"
 
-    async def _attempt(self, verdict: Dict[str, Any], feedback: Optional[List[str]]) -> Tuple[Optional[EmpathyDraft], List[str]]:
-        """One LLM call. Returns (draft, []) on success or (None, failure codes) on a retryable failure.
-        Provider errors and timeouts propagate."""
-        resp = await asyncio.wait_for(
-            self._provider().generate(
-                messages=_build_messages(verdict, feedback),
-                response_format={"type": "json_object"},
-                temperature=0.4,
-                max_tokens=MAX_TOKENS,
-                allow_degrade=False,
-                min_tier="standard",
-            ),
-            timeout=self.timeout_s,
-        )
-        try:
-            draft = EmpathyDraft.model_validate(json.loads(getattr(resp, "content", "") or ""))
-        except (json.JSONDecodeError, ValidationError, TypeError):
-            return None, ["SCHEMA_INVALID"]
-        ok, failures = gate_message(draft.message, verdict)
-        return (draft, []) if ok else (None, failures)
-
     async def _run(self, verdict: Dict[str, Any], result: EmpathyResult) -> None:
-        feedback: Optional[List[str]] = None
-        for attempt in range(2):
-            draft, failures = await self._attempt(verdict, feedback)
-            if draft is not None:
-                result.message = clean_customer_text(draft.message)
-                result.tone = draft.tone
-                result.gate_passed = True
-                result.retry_count = attempt
-                return
-            result.gate_failures = failures
-            result.attempt_failures.append(list(failures))
-            result.retry_count = attempt
-            feedback = failures
-        result.retry_count = 1
-        result.gate_passed = False
-        result.fallback_used = True
+        def parse(raw: str) -> EmpathyDraft:
+            try:
+                draft = EmpathyDraft.model_validate(first_json_object(raw))
+            except ValidationError as exc:
+                raise UnusableReply("message and tone are required.") from exc
+            ok, failures = gate_message(draft.message, verdict)
+            if not ok:
+                result.attempt_failures.append(list(failures))
+                raise UnusableReply(f"The message was rejected for: {', '.join(failures)}.")
+            return draft
+
+        reply = await ask_model(
+            _build_messages(verdict, None), parse, llm=self._provider(), budget_s=self.total_budget_s,
+            attempt_timeout_s=self.timeout_s, max_tokens=MAX_TOKENS, temperature=0.4,
+        )
+        result.message = clean_customer_text(reply.value.message)
+        result.tone = reply.value.tone
+        result.gate_passed = True
+        result.retry_count = len(reply.attempts)
 
     async def compose(self, resolution_output: Dict[str, Any], user_id: Optional[str] = None) -> EmpathyResult:
         verdict = _extract_verdict(resolution_output)
@@ -519,15 +506,13 @@ class EmpathyResolutionAgent:
                 result.gate_failures = [blocked]
             else:
                 try:
-                    await asyncio.wait_for(self._run(verdict, result), timeout=self.total_budget_s)
-                except (asyncio.TimeoutError, TimeoutError):
+                    await self._run(verdict, result)
+                except AgentUnavailable as exc:
+                    # The decision is already final and `template` states the rule behind it, so the shopper still
+                    # gets the reason; only the personal wording is missing.
                     result.fallback_used = True
                     result.gate_passed = False
-                    result.gate_failures = ["LLM_TIMEOUT"]
-                except Exception as exc:  # provider failure: fail closed to template
-                    result.fallback_used = True
-                    result.gate_passed = False
-                    result.gate_failures = ["LLM_ERROR"]
+                    result.gate_failures = [exc.error_code]
                     log_debug_telemetry("empathy_compose_llm_error", {"error": type(exc).__name__})
             if result.fallback_used:
                 result.message = template
@@ -548,8 +533,8 @@ class EmpathyResolutionAgent:
         user_id: Optional[str] = None,
         custom_api_key: Optional[str] = None,
     ) -> AdjudicationAttempt:
-        """One greedy, non-degradable LLM call that proposes the remedy. Never retries (money path).
-        Any failure returns proposal=None with a failure code; the firewall then fails closed."""
+        """The model weighs the claim and proposes the remedy. Raises AgentUnavailable when no model can; unsafe claim
+        text or an engaged spend limit returns proposal=None, which the firewall turns into a human review."""
         start = time.perf_counter()
 
         def done(
@@ -578,8 +563,6 @@ class EmpathyResolutionAgent:
         if blocked:
             return done(None, blocked)
 
-        from core.llm_provider import DecodingProfile
-
         try:
             envelope = build_adjudication_envelope(baseline, claim_text, shopper_profile, condition_opened)
         except Exception as exc:
@@ -590,34 +573,26 @@ class EmpathyResolutionAgent:
             {"role": "user", "content": json.dumps(envelope, ensure_ascii=False)},
         ]
         with trace_span("agent.adjudicator.propose", {"order_age_days": envelope["days_since_delivery"]}):
-            try:
-                resp = await asyncio.wait_for(
-                    self._provider().generate(
-                        messages=messages,
-                        response_format={"type": "json_object"},
-                        temperature=0.0,
-                        max_tokens=ADJUDICATION_MAX_TOKENS,
-                        allow_degrade=False,
-                        min_tier="standard",
-                        decoding_profile=DecodingProfile.GREEDY_DETERMINISTIC,
-                        custom_api_key=custom_api_key,
-                    ),
-                    timeout=self.timeout_s,
-                )
-            except (asyncio.TimeoutError, TimeoutError):
-                return done(None, "LLM_TIMEOUT")
-            except Exception as exc:
-                log_debug_telemetry("adjudicator_llm_error", {"error": type(exc).__name__})
-                return done(None, "LLM_ERROR")
-        model = getattr(resp, "model_profile", None)
-        # Read defensively: not every provider double exposes usage. A schema-invalid reply still
-        # consumed tokens, so it keeps the usage for cost accounting.
-        usage = _clean_token_usage(getattr(resp, "token_usage", None))
-        try:
-            proposal = AdjudicationProposal.model_validate(json.loads(getattr(resp, "content", "") or ""))
-        except (json.JSONDecodeError, ValidationError, TypeError):
-            return done(None, "SCHEMA_INVALID", model, usage)
-        return done(proposal, None, model, usage)
+            def parse(raw: str) -> AdjudicationProposal:
+                try:
+                    proposal = AdjudicationProposal.model_validate(first_json_object(raw))
+                except ValidationError as exc:
+                    first = exc.errors()[0]
+                    raise UnusableReply(f"{'.'.join(str(p) for p in first['loc'])}: {first['msg']}.") from exc
+                days, limits = int(envelope.get("days_since_delivery") or 0), envelope["limits"]
+                approving = proposal.decision in ("APPROVED", "CONDITIONAL_OFFER")
+                if approving and proposal.refund_amount_inr > 0 and days > limits["refund_window_days"]:
+                    raise UnusableReply(f"Refunds end {limits['refund_window_days']} days after delivery and this is day {days}. "
+                                        "Consider store credit, a warranty repair, a replacement or a rejection.")
+                if approving and proposal.store_credit_amount_inr > 0 and days > limits["store_credit_window_days"]:
+                    raise UnusableReply(f"Store credit ends {limits['store_credit_window_days']} days after delivery and this is day {days}.")
+                return proposal
+
+            reply = await ask_model(
+                messages, parse, llm=self._provider(), budget_s=self.total_budget_s, attempt_timeout_s=self.timeout_s,
+                max_tokens=ADJUDICATION_MAX_TOKENS, custom_api_key=custom_api_key,
+            )
+        return done(reply.value, None, reply.model_profile, reply.token_usage)
 
     async def persist_outcome(self, result: EmpathyResult, user_id: str, order_id: str) -> str:
         """Stores metadata only (never message text) in L2 episodic memory."""

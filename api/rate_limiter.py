@@ -188,5 +188,5 @@ async def check_rate_limit(request: Request) -> None:
                 )
         raise HTTPException(
             status_code=status.HTTP_429_TOO_MANY_REQUESTS,
-            detail="Rate limit exceeded. Please throttle your agent requests."
+            detail="Too many requests in a short time. Wait a few seconds and try again."
         )

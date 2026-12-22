@@ -12,14 +12,6 @@ class CommerceChatRequest(BaseModel):
     conversation_history: Optional[List[Dict[str, Any]]] = Field(default=None, description="Recent 4 conversation turns with query, synthesis, and product_ids")
 
 
-class DirectCheckoutRequest(BaseModel):
-    product_id: str = Field(..., description="Product identifier from catalog")
-    user_intent: str = Field(..., description="Explanation of user purchase intent")
-    quantity: int = Field(default=1, ge=1, le=100, description="Strict positive integer quantity")
-    idempotency_key: Optional[str] = None
-    negotiation_lease_id: Optional[str] = None
-
-
 class PaymentVerifyRequest(BaseModel):
     audit_id: str
     order_id: str

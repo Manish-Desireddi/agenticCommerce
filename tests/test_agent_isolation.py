@@ -55,11 +55,8 @@ async def test_checkpoint_resumes_only_for_its_owner(caller, resumes):
     assert bool(res.output["checkout"]) is resumes
 
 
-def _headers(sub):
-    return {"Authorization": f"Bearer {create_access_token({'sub': sub, 'role': 'shopper', 'tier': 'standard'})}"}
-
-
-def test_order_tracking_works_for_the_owner_and_hides_the_order_from_others():
+async def test_order_tool_shows_an_order_only_to_its_owner():
+    from agents.tools import check_return_tool, my_orders_tool
     from database.models import OrderRecord, SessionLocal
     owner, oid = f"usr_owner_{uuid.uuid4().hex[:8]}", f"ord_iso_{uuid.uuid4().hex[:8]}"
     with SessionLocal() as db:
@@ -67,14 +64,23 @@ def test_order_tracking_works_for_the_owner_and_hides_the_order_from_others():
                            delivery_status="PROCESSING"))
         db.commit()
     try:
-        client = TestClient(app)
-        mine = client.post("/api/v1/commerce/chat", json={"query": f"track {oid}"}, headers=_headers(owner))
-        assert mine.status_code == 200, mine.text
-        assert mine.json()["output"]["order_telemetry"]["amount_inr"] == 1299.0
-        other = client.post("/api/v1/commerce/chat", json={"query": f"track {oid}"}, headers=_headers("usr_stranger"))
-        assert other.status_code == 200
-        assert other.json()["output"]["order_telemetry"] is None and "1,299" not in other.text
+        mine = await my_orders_tool(order_id=oid.upper(), caller_context={"user_id": owner})
+        assert [o["order_id"] for o in mine["orders"]] == [oid] and mine["orders"][0]["amount_inr"] == 1299.0
+        stranger = {"user_id": "usr_stranger"}
+        assert (await my_orders_tool(order_id=oid, caller_context=stranger))["orders"] == []
+        with pytest.raises(ValueError):
+            await check_return_tool(order_id=oid, problem="broken", caller_context=stranger)
+        with pytest.raises(PermissionError):
+            await my_orders_tool(order_id=oid)
     finally:
         with SessionLocal() as db:
             db.query(OrderRecord).filter(OrderRecord.order_id == oid).delete()
             db.commit()
+
+
+def test_agent_activity_is_private_to_the_caller():
+    client = TestClient(app)
+    assert client.get("/api/v1/architecture/message-bus").status_code == 401
+    token = create_access_token({"sub": f"usr_{uuid.uuid4().hex[:8]}", "role": "shopper", "tier": "standard"})
+    res = client.get("/api/v1/architecture/message-bus", headers={"Authorization": f"Bearer {token}"})
+    assert res.status_code == 200 and res.json() == []

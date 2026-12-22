@@ -18,7 +18,6 @@ from core.tasks import (
     BackgroundTaskWrapper,
     process_agentic_commerce_mandate,
     execute_saga_reversal,
-    process_agent_message
 )
 from retrieval.vector_store import VectorStoreService, vector_store
 from retrieval.chroma_store import CatalogVectorStore
@@ -31,7 +30,6 @@ def test_celery_dependency_removed():
     assert not hasattr(tasks_module, "celery_app")
     assert isinstance(process_agentic_commerce_mandate, BackgroundTaskWrapper)
     assert isinstance(execute_saga_reversal, BackgroundTaskWrapper)
-    assert isinstance(process_agent_message, BackgroundTaskWrapper)
 
 
 @pytest.mark.asyncio

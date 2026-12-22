@@ -72,81 +72,50 @@ def costed(seed_product_costs):
     seed_product_costs({PID: 24000.0})
 
 
-def test_offer_above_floor_is_accepted_and_floor_never_reaches_customer(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("warm-up for admin call"), MSG])
+def _offer(price, pid=PID, headers=None, **body):
+    return client.post("/api/v1/commerce/negotiate", json={"product_id": pid, "unit_offer": price, **body}, headers=headers or _headers())
+
+
+def test_accepted_offer_is_leased_and_no_confidential_figure_reaches_the_customer(bargaining_model, costed):
     floor = _admin_floor(30000.0)
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 30000.0}, headers=_headers())
+    res = _offer(30000.0)
     assert res.status_code == 200, res.text
     data = res.json()
-    assert data["accepted"] is True and data["decision"] == "ACCEPTED"
-    assert data["proposed_price"] == 30000.0
-    assert data["reasoning"] == MSG and data["reply_by"] == "ai"
+    assert data["accepted"] is True and data["proposed_price"] == 30000.0 and data["lease_id"]
+    limit = bargaining_model.cases[-1]["lowest_price_this_round_inr"]
     body = json.dumps(data)
-    for secret in (f"{floor:.2f}", f"{floor:,.2f}", "24000"):
-        assert secret not in body, f"confidential figure {secret} leaked to customer response"
+    for secret in (f"{floor:.2f}", f"{floor:,.2f}", f"{limit:.2f}", "24000"):
+        assert secret not in body, f"confidential figure {secret} leaked"
     assert "reservation" not in body and "cogs" not in body.lower()
-    assert set(data["swarm_trace"]) == {"negotiator"}
 
 
-def test_low_offer_gets_a_code_priced_counter_above_floor(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("admin"), MSG])
-    floor = _admin_floor(28000.0)
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
+def test_the_model_sets_the_counter_price(bargaining_model, costed):
+    res = _offer(20000.0)
     assert res.status_code == 200, res.text
-    data = res.json()
-    assert floor <= data["proposed_price"] < LIST_PRICE
+    data, case = res.json(), bargaining_model.cases[-1]
+    assert data["proposed_price"] == round((case["lowest_price_this_round_inr"] + LIST_PRICE) / 2, 2)
     assert data["accepted"] is False and data["price_held"] is False
-    assert data["total_bundle_price_inr"] == round(data["proposed_price"] * data["quantity"], 2)
+    assert f"{data['proposed_price']:,.2f}" in data["empathetic_assessment"]
 
 
-def test_sku_without_cost_row_holds_list_price_and_never_calls_llm(monkeypatch):
-    llm = _install(monkeypatch, [MSG])
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": "prod_ele_1918", "unit_offer": 80000.0}, headers=_headers())
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert data["proposed_price"] == 108990.0
-    assert data["accepted"] is False and data["decision"] == "COUNTER_OFFER"
-    assert llm.calls == []
-    assert data["total_savings_inr"] == 0.0 and data["price_held"] is True
+def test_item_without_a_known_cost_stays_at_list_price(bargaining_model):
+    data = _offer(80000.0, pid="prod_ele_1918").json()
+    assert data["proposed_price"] == 108990.0 and data["price_held"] is True and data["accepted"] is False
 
 
-def test_slow_model_still_returns_the_code_priced_counter(monkeypatch, costed):
-    async def slow():
-        await asyncio.sleep(1)
-        return _Resp(MSG)
-
-    _install(monkeypatch, [RuntimeError("admin"), slow], timeout_s=0.6)
-    floor = _admin_floor(25000.0)
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
-    assert res.status_code == 200, res.text
-    data = res.json()
-    assert floor <= data["proposed_price"] < LIST_PRICE
-    assert data["accepted"] is False and data["reply_by"] == "standard"
-    assert data["total_savings_inr"] > 0
-
-
-def test_busy_model_reports_wait_and_keeps_the_counter(monkeypatch, costed):
+def test_when_the_model_is_busy_there_is_no_price_no_lease_and_no_used_round(monkeypatch, costed):
     from core.free_models import FreeModelRateLimited
-    _install(monkeypatch, [RuntimeError("admin"), FreeModelRateLimited("z-ai/glm-5.3:free", 7.2)])
-    _admin_floor(25000.0)
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
-    data = res.json()
-    assert data["reply_by"] == "standard" and data["ai_model_busy_for_s"] == 7
-    assert data["proposed_price"] < LIST_PRICE
+    _install(monkeypatch, [FreeModelRateLimited("openrouter/free", 7.2)])
+    refunded = []
 
+    async def note(caller, product_id):
+        refunded.append(product_id)
 
-def test_code_built_options_become_customer_cards_with_bounded_numbers(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("admin"), MSG])
-    floor = _admin_floor(20000.0)
-    res = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 20000.0}, headers=_headers())
-    assert res.status_code == 200, res.text
-    data = res.json()
-    cards = {c["type"]: c for c in data["alternative_solutions"]}
-    assert floor <= cards["VOLUME_STEP_UP"]["unit_price_inr"] < data["proposed_price"]
-    assert cards["VOLUME_STEP_UP"]["quantity"] == 2
-    sched = cards["TRANCHE_SPLIT"]["tranche_schedule"]
-    assert len(sched) == 3
-    assert round(sum(t["amount_inr"] for t in sched), 2) <= 40000.0
+    monkeypatch.setattr("api.v1.endpoints.commerce.negotiation._refund_negotiation_attempt", note)
+    res = _offer(20000.0)
+    assert res.status_code == 424 and res.headers["Retry-After"] == "7"
+    assert "busy" in res.json()["detail"] and "lease_id" not in res.json()
+    assert refunded == [PID]
 
 
 def test_attempt_cap_blocks_floor_extraction_by_repeated_offers(monkeypatch, costed):
@@ -229,21 +198,12 @@ def _counting_redis(monkeypatch):
     return counts
 
 
-def test_client_supplied_round_cannot_skip_to_the_floor(monkeypatch, costed):
-    _install(monkeypatch, [RuntimeError("admin"), MSG, MSG])
-    floor = _admin_floor(19000.0)
+def test_client_supplied_round_cannot_unlock_a_deeper_limit(monkeypatch, bargaining_model, costed):
     _counting_redis(monkeypatch)
-    round_one_price = round(LIST_PRICE - (LIST_PRICE - floor) * 0.5, 2)
-
-    first = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 19000.0, "round": 5}, headers=_headers())
-    assert first.status_code == 200, first.text
-    assert first.json()["margin_ledger"]["round"] == 1
-    assert first.json()["proposed_price"] == round_one_price
-
-    second = client.post("/api/v1/commerce/negotiate", json={"product_id": PID, "unit_offer": 19000.0, "round": 1}, headers=_headers())
-    assert second.status_code == 200, second.text
-    assert second.json()["margin_ledger"]["round"] == 2
-    assert floor <= second.json()["proposed_price"] < round_one_price
+    assert _offer(19000.0, round=5).json()["margin_ledger"]["round"] == 1
+    assert _offer(19000.0, round=1).json()["margin_ledger"]["round"] == 2
+    first, second = (c["lowest_price_this_round_inr"] for c in bargaining_model.cases[-2:])
+    assert second < first
 
 
 def test_attempt_cap_fails_closed_when_redis_is_unreachable_outside_tests(monkeypatch, costed):
@@ -280,7 +240,7 @@ def test_cost_load_requires_merchant_admin():
     assert res.status_code == 403
 
 
-def test_cost_load_validates_and_enables_negotiation(monkeypatch, seed_product_costs):
+def test_cost_load_validates_and_enables_negotiation(bargaining_model, seed_product_costs):
     seed_product_costs({})  # registers cleanup fixture state
     admin = _headers("merchant_admin", "adm_neg")
     url = "/api/v1/commerce/admin/product-costs"
@@ -293,7 +253,6 @@ def test_cost_load_validates_and_enables_negotiation(monkeypatch, seed_product_c
     try:
         assert ok.status_code == 200, ok.text
         assert ok.json()["updated"][PID] in ("created", "updated")
-        _install(monkeypatch, [RuntimeError("x")])
         floor = _admin_floor(30000.0)
         assert 24000.0 <= floor < LIST_PRICE
     finally:

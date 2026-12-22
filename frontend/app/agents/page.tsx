@@ -20,12 +20,10 @@ const friendlyLabel = (raw: unknown): string => {
 };
 
 const AGENTS = [
-  { id: 'orchestrator', name: 'Lead Agent', role: 'Plans the work and combines answers', color: 'text-blade-primary-accent', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
-  { id: 'commerce', name: 'Shopping Agent', role: 'Finds products and checks stock', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
-  { id: 'retention', name: 'Returns Agent', role: 'Checks return and refund rules', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
-  { id: 'rollback', name: 'Refund Safety Net', role: 'Undoes failed payments', color: 'text-orange-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: RotateCcw },
-  { id: 'mandate_executor', name: 'Scheduled Payments Agent', role: 'Runs repeat orders and payments', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: CalendarClock },
-  { id: 'negotiator', name: 'Price Negotiator', role: 'Haggles within the seller\'s limits', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
+  { id: 'assistant', name: 'Shopping Agent', role: 'Works out what you need and decides which tools to use', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
+  { id: 'negotiate_price', name: 'Price Negotiator', role: 'Decides whether to accept, hold or counter your offer', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
+  { id: 'check_return', name: 'Returns Agent', role: 'Weighs a return and proposes a fair outcome', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
+  { id: 'bundle_planner', name: 'Set Planner', role: 'Splits a goal into parts that work together', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
 ];
 
 export default function AgentTracePage() {
@@ -37,7 +35,9 @@ export default function AgentTracePage() {
   const [isSyncing, setIsSyncing] = useState(false);
   const [isBatching, setIsBatching] = useState(false);
   const [isFlushing, setIsFlushing] = useState(false);
-  const [isDispatchingSwarm, setIsDispatchingSwarm] = useState(false);
+  const [isRunning, setIsRunning] = useState(false);
+  const [task, setTask] = useState('A gift under ₹2,000 for someone who runs every morning');
+  const [answer, setAnswer] = useState<string | null>(null);
   const [swarmStats, setSwarmStats] = useState({
     active_negotiation_sessions: 0,
     pending_reversals: 0,
@@ -66,32 +66,21 @@ export default function AgentTracePage() {
     fetchMessageBus();
   }, []);
 
-  const handleDispatchSwarmTask = async () => {
-    if (isDispatchingSwarm) return;
-    setIsDispatchingSwarm(true);
+  const handleRunTask = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (isRunning || !task.trim()) return;
+    setIsRunning(true);
+    setAnswer(null);
     try {
-      const res = await authFetch('/architecture/dispatch-swarm-task', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({
-          task: 'enterprise_procurement',
-          query: 'Enterprise High-Throughput Node Allocation',
-          budget_limit: 40000.0,
-        }),
-      });
-      if (res.ok) {
-        const data = await res.json();
-        toast.success('Live 4-agent swarm task dispatched.');
-        if (Array.isArray(data.steps)) {
-          setMessages(prev => [...prev, ...data.steps].slice(-20));
-        }
-      } else {
-        toast.error('Failed to dispatch swarm task.');
-      }
+      const res = await authFetch('/commerce/chat', { method: 'POST', timeoutMs: 105_000, body: JSON.stringify({ query: task.trim() }) });
+      const data = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(data.detail || 'The assistant could not answer.');
+      setAnswer(data.output?.agent_explanation || null);
+      await fetchMessageBus();
     } catch (err: any) {
-      toast.error(err.message || 'Error dispatching swarm task.');
+      toast.error(err.message || 'The assistant could not answer.');
     } finally {
-      setIsDispatchingSwarm(false);
+      setIsRunning(false);
     }
   };
 
@@ -255,20 +244,12 @@ export default function AgentTracePage() {
         <main className="flex-1 flex flex-col gap-6 w-full max-w-full overflow-hidden transition-all duration-300">
           <BreadcrumbNav items={[{ label: 'Agent Activity' }]} />
           <PageBanner
-            title="How the Agents Work Together"
-            description="Watch the shopping agents pass work to each other and check each other's answers, live."
+            title="Agent Activity"
+            description="Give the agent a task and see every tool it chooses, why it chose it, and what came back."
             badgeText="Live Activity"
             BadgeIcon={Activity}
           >
             <div className="flex items-center gap-3">
-              <button
-                onClick={handleDispatchSwarmTask}
-                disabled={isDispatchingSwarm}
-                className="h-9 flex items-center gap-2 px-3.5 blade-btn-primary text-xs font-mono rounded-md transition-all disabled:opacity-50 cursor-pointer"
-              >
-                {isDispatchingSwarm ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Network className="w-3.5 h-3.5" />}
-                {isDispatchingSwarm ? 'Starting...' : 'Run a live demo task'}
-              </button>
               <button 
                 onClick={() => { setMessages([]); setIsPlaying(!isPlaying); }}
                 className="h-9 flex items-center gap-2 px-3.5 blade-btn-primary text-xs font-mono rounded-md transition-all cursor-pointer"
@@ -278,7 +259,23 @@ export default function AgentTracePage() {
             </div>
           </PageBanner>
 
-          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6 gap-4">
+          <form onSubmit={handleRunTask} className="flex flex-col sm:flex-row gap-3 p-5 rounded-xl bg-[#141414] border border-[#27272A]">
+            <label htmlFor="agent-task" className="sr-only">Task for the agent</label>
+            <input
+              id="agent-task"
+              value={task}
+              onChange={(e) => setTask(e.target.value)}
+              maxLength={500}
+              className="blade-input flex-1 min-w-0 px-3.5 h-11 text-sm"
+            />
+            <button type="submit" disabled={isRunning || !task.trim()} className="h-11 px-4 inline-flex items-center justify-center gap-2 blade-btn-primary text-xs font-bold rounded-md disabled:opacity-50 cursor-pointer">
+              {isRunning ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Network className="w-3.5 h-3.5" />}
+              {isRunning ? 'Working…' : 'Run this task'}
+            </button>
+          </form>
+          {answer && <p role="status" className="p-5 rounded-xl bg-[#141414] border border-[#27272A] text-sm text-[#FAFAFA] leading-relaxed whitespace-pre-line">{answer}</p>}
+
+          <div className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-4">
           {AGENTS.map(agent => (
             <div key={agent.id} className="p-5 sm:p-6 rounded-xl bg-[#141414] border border-[#27272A] relative overflow-hidden">
               <agent.icon className={`w-6 h-6 ${agent.color} mb-4 relative z-10`} />
@@ -290,7 +287,7 @@ export default function AgentTracePage() {
 
         <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 min-h-[400px]">
           <h3 className="text-sm font-mono text-blade-text-muted uppercase tracking-wider mb-6 flex items-center gap-2">
-            <ArrowRightLeft className="w-4 h-4" /> Live Agent Messages
+            <ArrowRightLeft className="w-4 h-4" /> What the agent did
           </h3>
           
           <div className="space-y-4">
@@ -348,7 +345,7 @@ export default function AgentTracePage() {
             </AnimatePresence>
             {messages.length === 0 && (
               <div className="flex items-center justify-center min-h-[160px] text-blade-text-muted font-mono text-xs">
-                Waiting for agent activity...
+                Nothing yet. Run a task above or chat with the assistant.
               </div>
             )}
           </div>

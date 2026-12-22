@@ -185,7 +185,7 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
 
         // After step-up, `pin` carries the server-issued step-up token, never the typed code.
         const stepUpTokenToSend: string | undefined = (currentOrder as any).step_up_token || (bypassStepUp ? pin : undefined);
-        let createRes = await authFetch('/commerce/create-order', {
+        const createRes = await authFetch('/commerce/create-order', {
           method: 'POST',
           body: JSON.stringify({
             product_id: currentOrder.product_id || 'prod_dai_1122',
@@ -198,17 +198,6 @@ export const AutonomousSettlementModal: React.FC<AutonomousSettlementModalProps>
             items: (currentOrder as any).items || undefined,
           }),
         });
-
-        if (!createRes.ok && createRes.status === 404) {
-          createRes = await authFetch('/commerce/checkout', {
-            method: 'POST',
-            body: JSON.stringify({
-              product_id: currentOrder.product_id || 'prod_dai_1122',
-              amount_inr: currentOrder.amount_inr,
-              user_intent: 'Autonomous Direct Settlement',
-            }),
-          });
-        }
 
         if (!createRes.ok) {
           const errData = await createRes.json().catch(() => ({}));

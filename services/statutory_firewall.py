@@ -22,6 +22,10 @@ FRAUD_REJECT_SCORE = 0.60
 PERISHABLE_MAX_DAYS = 1
 APPAREL_MAX_DAYS = 14
 WARRANTY_MAX_DAYS = 365
+# The longest windows any store policy gives for money back (pol_*: 30-day depreciated return) and for store credit
+# (90-day credit policy). After them a defect is still covered by warranty, but with a repair or replacement.
+REFUND_MAX_DAYS = 30
+STORE_CREDIT_MAX_DAYS = 90
 
 APPROVING_DECISIONS = frozenset({"APPROVED", "CONDITIONAL_OFFER"})
 NON_MONETARY_REMEDIES = frozenset({"WARRANTY_REPAIR", "REPLACEMENT"})
@@ -208,6 +212,13 @@ def apply_firewall(
     if credit > credit_cap:
         credit = credit_cap
         overrides.append("STORE_CREDIT_CLAMPED")
+
+    if refund > 0.0 and facts.days_since_delivery > REFUND_MAX_DAYS:
+        refund = 0.0
+        overrides.append("REFUND_WINDOW")
+    if credit > 0.0 and facts.days_since_delivery > STORE_CREDIT_MAX_DAYS:
+        credit = 0.0
+        overrides.append("STORE_CREDIT_WINDOW")
 
     # Tighten-only: an amount for a remedy the model did not name is money it did not commit to.
     if proposal.remedy == "REFUND" and credit > 0.0:

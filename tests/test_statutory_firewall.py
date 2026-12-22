@@ -216,3 +216,12 @@ def test_invariants_over_decision_window_matrix(decision, is_perishable, days, p
         assert out.decision == "REJECTED"
     if decision in ("REJECTED", "PENDING_REVIEW"):
         assert out.decision == decision or out.decision == "REJECTED"  # may only tighten, never loosen
+
+
+@pytest.mark.parametrize("days,refund,credit", [(30, 1000.0, 1000.0), (31, 0.0, 1000.0), (90, 0.0, 1000.0), (91, 0.0, 0.0)])
+def test_money_back_ends_with_the_longest_policy_window_whatever_the_model_says(days, refund, credit):
+    proposal = AdjudicationProposal(decision="APPROVED", remedy="REFUND_OR_STORE_CREDIT", refund_amount_inr=1000.0,
+                                    store_credit_amount_inr=1000.0, rationale="Defect.", confidence=0.9)
+    out = apply_firewall(proposal, StatutoryFacts(days_since_delivery=days, effective_price_inr=1000.0))
+    assert (out.refund_inr, out.store_credit_inr) == (refund, credit)
+    assert out.decision == ("APPROVED" if refund or credit else "PENDING_REVIEW")

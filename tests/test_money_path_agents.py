@@ -476,16 +476,6 @@ async def test_loyalty_counts_only_collected_orders_and_does_not_cache_failures(
     assert uid not in sw._LOYALTY_CACHE
 
 
-async def test_a2a_unknown_agent_is_an_error_not_a_reroute():
-    from agents.swarm import route_a2a_message
-    res = await route_a2a_message("does_not_exist", "propose_price", {})
-    assert res == {"error": "Agent does_not_exist not found"}
-    res = await route_a2a_message("gating", "propose_price", {})
-    assert "does not expose" in res["error"]
-    res = await route_a2a_message("orchestrator", "anything", {})
-    assert "not found" in res["error"]
-
-
 async def test_negotiator_refuses_a_session_owned_by_someone_else():
     from agents.swarm import NegotiatorAgent
     from core.a2a import NegotiationState

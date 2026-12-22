@@ -11,7 +11,6 @@ from fastapi.testclient import TestClient
 
 from main import app
 from core.context_assembler import context_assembler, ContextBudget
-from core.system_one_router import system_one_router, TriageRoute
 from core.sanitization_proxy import sanitization_proxy, ThreatLevel
 from core.pii_proxy import pii_proxy
 from core.cost_killswitch import cost_killswitch, DegradationTier
@@ -212,25 +211,6 @@ def test_pillar_3_mcp_json_rpc_endpoint():
 
 # ─── Pillar 4: Sub-20ms System-1 Triage Router ────────────────────────────────
 
-def test_pillar_4_system_one_triage():
-    """Verify sub-20ms latency SLA and accurate branch classification."""
-    # Deterministic Order Tracking
-    d1 = system_one_router.triage("track order_demo_shopper_01")
-    assert d1.route == TriageRoute.DETERMINISTIC_TOOL
-    assert d1.latency_ms < 20.0
-    assert d1.suggested_tool == "query_orders"
-
-    # Direct Policy FAQ
-    d2 = system_one_router.triage("what is your return policy")
-    assert d2.route == TriageRoute.DIRECT_CACHE
-    assert d2.latency_ms < 20.0
-
-    # Complex Negotiation Escalation to System-2
-    d3 = system_one_router.triage("The product arrived with broken glass and liquid damage. I demand a full refund and 50% discount.")
-    assert d3.route == TriageRoute.SYSTEM_2_REACT
-    assert d3.latency_ms < 20.0
-
-
 # ─── Pillar 5: Self-Correcting RAG (CRAG) ─────────────────────────────────────
 
 @pytest.mark.asyncio
@@ -397,11 +377,10 @@ def test_pillar_12_architecture_telemetry_endpoint():
 
     assert data["status"] == "OPERATIONAL"
     pillars = data["pillars"]
-    assert len(pillars) == 12
+    assert len(pillars) == 11
     assert "1_dynamic_context_assembler" in pillars
     assert "2_checkpointed_react_state_machine" in pillars
     assert "3_json_rpc_2_mcp_server" in pillars
-    assert "4_sub_20ms_system_one_triage" in pillars
     assert "5_self_correcting_rag_crag" in pillars
     assert "6_three_tier_memory_engine" in pillars
     assert "7_inter_agent_sanitization_proxy" in pillars

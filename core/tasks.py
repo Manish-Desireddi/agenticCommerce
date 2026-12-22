@@ -542,31 +542,6 @@ async def process_agentic_commerce_mandate(order_id: str, mandate_data: dict, id
     return {"status": "mandate_processed", "order_id": order_id, "amount_inr": amount_inr, "payment_id": capture.get("id", payment_id)}
 
 
-@serverless_task(max_retries=3, default_retry_delay=5)
-async def process_agent_message(target_agent: str, method: str, params: dict, correlation_id: str):
-    """Routes agent-to-agent messages and publishes responses via Redis Bus."""
-    from agents.swarm import route_a2a_message
-    from core.redis_bus import redis_bus
-    
-    logger.info(f"Background task received message for {target_agent}.{method} with corr_id {correlation_id}")
-    try:
-        result = await route_a2a_message(target_agent, method, params)
-        response = {
-            "correlation_id": correlation_id,
-            "status": "success",
-            "result": result
-        }
-    except Exception as e:
-        response = {
-            "correlation_id": correlation_id,
-            "status": "error",
-            "error": str(e)
-        }
-    await redis_bus.connect()
-    await redis_bus.publish(f"a2a:reply:{correlation_id}", response)
-    return response
-
-
 _PERMANENT_REVERSAL_ERRORS = frozenset({"order_not_found", "no_gateway_payment_to_refund"})
 
 

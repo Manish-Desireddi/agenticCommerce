@@ -384,40 +384,6 @@ class TestStreamTicketUnits:
 # ==============================================================================
 class TestMetaPromptAndSecurityInvariants:
     @pytest.mark.asyncio
-    async def test_meta_prompt_engine_zero_context_poisoning(self):
-        """Verify that two users with identical roles and user_intent never share context_snippets."""
-        from agents.meta_prompting import DynamicMetaPromptEngine
-
-        engine = DynamicMetaPromptEngine()
-        role = "negotiator"
-        user_intent = "I want to negotiate the price of a high-end gaming monitor"
-        constraints = {"max_discount_pct": 15, "min_margin": 0.20}
-
-        user_a_snippets = ["User A secret order ord_AAA", "Credit card ending in 4242"]
-        user_b_snippets = ["User B secret order ord_BBB", "Voucher code SECRET_B"]
-
-        prompt_a = await engine.generate_subagent_prompt(
-            role=role,
-            user_intent=user_intent,
-            active_constraints=constraints,
-            context_snippets=user_a_snippets
-        )
-
-        prompt_b = await engine.generate_subagent_prompt(
-            role=role,
-            user_intent=user_intent,
-            active_constraints=constraints,
-            context_snippets=user_b_snippets
-        )
-
-        assert "ord_AAA" in prompt_a
-        assert "ord_BBB" not in prompt_a
-        assert "ord_BBB" in prompt_b
-        assert "ord_AAA" not in prompt_b
-        assert "4242" not in prompt_b
-        assert "SECRET_B" not in prompt_a
-
-    @pytest.mark.asyncio
     async def test_architecture_telemetry_shopper_rbac_rejection(self):
         """Verify that shopper JWTs received from /auth/demo receive 403 Forbidden on /architecture routes."""
         from api.v1.endpoints.architecture import require_admin_or_api_key
@@ -563,63 +529,6 @@ class TestMetaPromptAndSecurityInvariants:
         assert res4["status"] == "cached"
         assert res4["response"]["order_id"] == "ord_999"
 
-    @pytest.mark.asyncio
-    async def test_commerce_agent_accurate_error_classification(self, monkeypatch):
-        from agents.commerce_agent import commerce_agent
-        from agents.base import AgentTask
-
-        # 1. Out of stock error classification
-        def mock_checkout_stock(*args, **kwargs):
-            raise Exception("Product prod_gpu_4090 is out of stock in warehouse")
-
-        monkeypatch.setattr("agents.commerce_agent.checkout_tool.execute_bounded_checkout", mock_checkout_stock)
-
-        task_stock = AgentTask(
-            task_id="task_stock_fail",
-            instruction="Purchase RTX 4090",
-            parameters={"action": "checkout", "product_id": "prod_gpu_4090", "email": "shopper@domain.com"}
-        )
-        res_stock = await commerce_agent.execute(task_stock)
-        assert res_stock.status == "error"
-        assert "out of stock or reserved" in res_stock.output["checkout"]["explanation"]
-        assert res_stock.output["checkout"]["gating_status"] == "OUT_OF_STOCK"
-
-        # 2. Spend mandate cap error classification
-        def mock_checkout_mandate(*args, **kwargs):
-            raise Exception("Order exceeds user daily spend cap and mandate limit")
-
-        monkeypatch.setattr("agents.commerce_agent.checkout_tool.execute_bounded_checkout", mock_checkout_mandate)
-
-        task_mandate = AgentTask(
-            task_id="task_mandate_fail",
-            instruction="Purchase server cluster",
-            parameters={"action": "checkout", "product_id": "prod_server", "email": "shopper@domain.com"}
-        )
-        res_mandate = await commerce_agent.execute(task_mandate)
-        assert res_mandate.status == "error"
-        assert "spend limit" in res_mandate.output["checkout"]["explanation"]
-        assert res_mandate.output["checkout"]["gating_status"] == "MANDATE_CAP_EXCEEDED"
-
-        # 3. Temporary service issue classification
-        def mock_checkout_temp(*args, **kwargs):
-            raise Exception("Connection reset by peer: payment gateway timeout 504")
-
-        monkeypatch.setattr("agents.commerce_agent.checkout_tool.execute_bounded_checkout", mock_checkout_temp)
-
-        task_temp = AgentTask(
-            task_id="task_temp_fail",
-            instruction="Purchase headphones",
-            parameters={"action": "checkout", "product_id": "prod_hp", "email": "shopper@domain.com"}
-        )
-        res_temp = await commerce_agent.execute(task_temp)
-        assert res_temp.status == "error"
-        assert "temporary service issue" in res_temp.output["checkout"]["explanation"]
-        assert res_temp.output["checkout"]["gating_status"] == "SERVICE_UNAVAILABLE"
-
-
-# ==============================================================================
-# 11. Zero Import-Time Side Effects & Telemetry RBAC Invariants
-# ==============================================================================
 class TestImportSideEffectsAndTelemetryRBAC:
     def test_multimodal_store_zero_import_side_effects(self, monkeypatch):
         from retrieval.multimodal_store import OCRDocumentStore, MultimodalDocumentStore

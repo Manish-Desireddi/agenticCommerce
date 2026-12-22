@@ -11,34 +11,16 @@ interface SubAgentSwarmViewProps {
   strategy?: string;
 }
 
-const INITIAL_SEARCH_SWARM: SubAgentRecord[] = [
-  {
-    agent_id: 'sub_s1_triage',
-    role: 'System-1 Triage Router',
-    tool_invoked: 'system_one_router',
-    action_taken: 'Sub-10ms Route Classification',
-    status: 'ACTIVE',
-    output_summary: 'Fast-path intent triage evaluating catalog queries and policy boundaries.',
-    latency_ms: 6,
-    confidence_score: 0.98,
-  },
-  {
-    agent_id: 'sub_ret_hybrid',
-    role: 'Hybrid Catalog Retrieval',
-    tool_invoked: 'Semantic & Spec Search',
-    action_taken: 'Verified Brand Catalog Discovery',
-    status: 'ACTIVE',
-    output_summary: 'Verified merchant catalog discovery and calibrated semantic ranking.',
-    latency_ms: 12,
-    confidence_score: 0.91,
-  },
-];
-
 const STEP_NAMES: Record<string, string> = {
-  rag_search: 'Searched the catalog',
-  check_stock: 'Checked stock',
-  policy_lookup: 'Looked up return rules',
-  price_check: 'Checked the price',
+  search_products: 'Searched the catalog',
+  get_products: 'Checked product details',
+  goes_well_with: 'Looked for matching items',
+  bundle_planner: 'Planned a set',
+  my_orders: 'Looked up your orders',
+  search_policies: 'Read the store policy',
+  check_return: 'Assessed the return',
+  negotiate_price: 'Negotiated the price',
+  prepare_checkout: 'Prepared checkout',
 };
 
 const plainStepName = (tool: string): string =>
@@ -47,7 +29,7 @@ const plainStepName = (tool: string): string =>
 export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
   subagents = [],
   totalLatencyMs = 0,
-  strategy = 'Helper agents'
+  strategy = ''
 }) => {
   const [expandedAgent, setExpandedAgent] = useState<string | null>(null);
   const [telemetryAgents, setTelemetryAgents] = useState<SubAgentRecord[]>([]);
@@ -87,9 +69,7 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
   const activeSubagents =
     subagents && subagents.length > 0
       ? subagents
-      : telemetryAgents.length > 0
-      ? telemetryAgents
-      : INITIAL_SEARCH_SWARM;
+      : telemetryAgents;
 
   const activeLatency = totalLatencyMs > 0 ? totalLatencyMs : telemetryLatency;
 
@@ -104,14 +84,14 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
           <div>
             <div className="flex items-center gap-2">
               <h3 className="text-xs font-bold text-[#FAFAFA] uppercase tracking-wider font-mono">
-                Helper Agents
+                What the agent did
               </h3>
               <span className="text-[10px] font-mono px-2 py-0.5 rounded-[4px] bg-[#1E1E1E] text-[#A1A1AA] border border-[#27272A] font-semibold">
-                {activeSubagents.length} helpers
+                {activeSubagents.length} {activeSubagents.length === 1 ? 'step' : 'steps'}
               </span>
             </div>
             <span className="text-[11px] text-[#71717A] font-mono">
-              Short-lived agents, one task each
+              Every tool it used for your last message
             </span>
           </div>
         </div>
@@ -125,6 +105,9 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
         )}
       </div>
 
+      {activeSubagents.length === 0 && (
+        <p className="text-xs text-[#A1A1AA]">No tools used yet. Ask the assistant something to see its steps here.</p>
+      )}
       {/* Grid of Sub-Agents */}
       <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3">
         {activeSubagents.map((agent) => {
@@ -175,7 +158,6 @@ export const SubAgentSwarmView: React.FC<SubAgentSwarmViewProps> = ({
               {isExpanded && (
                 <div className="mt-2 pt-2 border-t border-[#27272A] space-y-1 text-[10px] text-[#71717A] animate-fade-in font-mono">
                   <div>Status: <span className="text-emerald-400 font-bold">{agent.status}</span></div>
-                  <div>Confidence: <span className="text-[#0052FF] font-bold">{(((agent.confidence_score !== undefined && agent.confidence_score !== null) ? agent.confidence_score : 0.88) * 100).toFixed(0)}%</span></div>
                   <div>Action: <span className="text-[#FAFAFA]">{agent.action_taken || 'Tool Execution'}</span></div>
                 </div>
               )}

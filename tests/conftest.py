@@ -11,6 +11,26 @@ from unittest.mock import patch, AsyncMock
 from core.llm_provider import llm_provider, LLMResponse
 
 @pytest.fixture(autouse=True)
+def isolated_model_ranking(monkeypatch):
+    """Model health and the live catalog are process-wide; a test must not inherit another test's failures or a fetched list."""
+    import core.free_models as fm
+    for name in ("_failures", "_latency_ms", "_latency_at", "_cooldown_until"):
+        monkeypatch.setattr(fm, name, {})
+    monkeypatch.setattr(fm, "_catalog", [])
+    monkeypatch.setattr(fm, "_global_cooldown_until", 0.0)
+
+    async def _no_network():
+        return []
+
+    monkeypatch.setattr("core.model_rotation.get_free_models", _no_network)
+    # Token velocity is process-wide too: a run of model-heavy tests must not pause the models for the next one.
+    from core.cost_killswitch import cost_killswitch
+    monkeypatch.setattr(cost_killswitch, "_drift_degraded", False)
+    monkeypatch.setattr(cost_killswitch, "_window_sum", 0)
+    monkeypatch.setattr(cost_killswitch, "_distributed_minute_tokens", 0)
+
+
+@pytest.fixture(autouse=True)
 def mock_llm_provider_fixture():
     async def _mock_generate(messages, response_format=None, **kwargs):
         sys_msg = messages[0].get("content", "") if messages else ""
@@ -382,3 +402,35 @@ def seed_product_costs():
             if rec is not None:
                 db.delete(rec)
         db.commit()
+
+
+@pytest.fixture
+def bargaining_model(monkeypatch):
+    """Model-boundary double for the negotiator: reads the case it is given and answers with a deal inside the limits
+    (accepts an offer at or above the limit, otherwise counters midway). Limits, bounding and the endpoint stay real."""
+    import agents.deal_negotiator as dn
+    from core.cost_killswitch import DegradationTier
+
+    class _Model:
+        def __init__(self):
+            self.cases = []
+
+        async def generate(self, messages, **kwargs):
+            case = json.loads(messages[1]["content"])
+            self.cases.append(case)
+            low, high, offer = case["lowest_price_this_round_inr"], case["list_price_inr"], case["buyer_offer_inr"]
+            fixed = "price_is_fixed_because" in case
+            accept = bool(offer and offer >= low and not fixed)
+            price = high if fixed else (offer if accept else round((low + high) / 2, 2))
+            return LLMResponse(content=json.dumps({
+                "accepted": accept, "unit_price_inr": price, "offers": [],
+                "customer_message": f"Thank you for asking. For this order the price is ₹{price:,.2f} per unit.",
+            }), model_profile="test-negotiator", latency_ms=1)
+
+    class _Normal:
+        def get_active_tier(self, user_id=None):
+            return DegradationTier.TIER_0_NORMAL
+
+    model = _Model()
+    monkeypatch.setattr(dn, "_default", dn.DealNegotiator(llm=model, killswitch=_Normal()))
+    return model

@@ -6,7 +6,7 @@ Pipeline (no hardcoded bundle dictionaries, no invented discount):
      candidates above the slot budget or out of stock are dropped in code.
   3. LLM selects one candidate per slot and reports compatibility; the 4-hop knowledge-graph rule engine
      then verifies the choice. One repair round with the warnings, then the bundle is refused.
-Any failure returns None (callers fall back to ordinary search); a bundle is never fabricated.
+No fitting bundle returns None. When no AI model can plan one, AgentUnavailable is raised. A bundle is never fabricated.
 """
 from __future__ import annotations
 
@@ -17,10 +17,12 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
+from core.model_rotation import AgentUnavailable, UnusableReply, ask_model, first_json_object
 from core.telemetry import log_debug_telemetry
 
-CALL_TIMEOUT_S = 1.8
-MAX_TOKENS = 500
+CALL_TIMEOUT_S = 12.0
+PLAN_BUDGET_S = 20.0
+MAX_TOKENS = 900
 CANDIDATES_PER_SLOT = 4
 
 Retriever = Callable[[str, int, Optional[float]], Awaitable[List[Dict[str, Any]]]]
@@ -121,23 +123,19 @@ class BundlePlanner:
         from core.cost_killswitch import DegradationTier
         return self._switch().get_active_tier(user_id) != DegradationTier.TIER_0_NORMAL
 
-    async def _ask(self, system: str, payload: str, custom_api_key: Optional[str]) -> Any:
-        from core.llm_provider import DecodingProfile
+    async def _ask(self, system: str, payload: str, custom_api_key: Optional[str], shape: Any) -> Any:
+        def parse(raw: str) -> Any:
+            try:
+                return shape.model_validate(first_json_object(raw))
+            except ValidationError as exc:
+                first = exc.errors()[0]
+                raise UnusableReply(f"{'.'.join(str(p) for p in first['loc'])}: {first['msg']}.") from exc
 
-        resp = await asyncio.wait_for(
-            self._provider().generate(
-                messages=[{"role": "system", "content": system}, {"role": "user", "content": payload}],
-                response_format={"type": "json_object"},
-                temperature=0.0,
-                max_tokens=MAX_TOKENS,
-                allow_degrade=False,
-                min_tier="standard",
-                decoding_profile=DecodingProfile.GREEDY_DETERMINISTIC,
-                custom_api_key=custom_api_key,
-            ),
-            timeout=self.timeout_s,
+        reply = await ask_model(
+            [{"role": "system", "content": system}, {"role": "user", "content": payload}], parse, llm=self._provider(),
+            budget_s=PLAN_BUDGET_S, attempt_timeout_s=self.timeout_s, max_tokens=MAX_TOKENS, custom_api_key=custom_api_key,
         )
-        return json.loads(getattr(resp, "content", "") or "")
+        return reply.value
 
     async def build(
         self,
@@ -151,22 +149,13 @@ class BundlePlanner:
         from agents.empathy_resolution_agent import sanitize_claim_text
 
         goal, safe = sanitize_claim_text(query)
-        if not safe or self._killswitch_blocks(user_id):
+        if not safe:
             return None
+        if self._killswitch_blocks(user_id):
+            raise AgentUnavailable("COST_KILLSWITCH_ACTIVE")
 
-        try:
-            raw_plan = await self._ask(
-                _PLANNER_PROMPT,
-                json.dumps({"goal": goal, "total_budget_inr": budget}, ensure_ascii=False),
-                custom_api_key,
-            )
-            plan = SlotPlan.model_validate(raw_plan)
-        except (asyncio.TimeoutError, TimeoutError, json.JSONDecodeError, ValidationError, TypeError) as exc:
-            log_debug_telemetry("bundle_plan_failed", {"error": type(exc).__name__})
-            return None
-        except Exception as exc:
-            log_debug_telemetry("bundle_plan_provider_error", {"error": type(exc).__name__})
-            return None
+        plan = await self._ask(
+            _PLANNER_PROMPT, json.dumps({"goal": goal, "total_budget_inr": budget}, ensure_ascii=False), custom_api_key, SlotPlan)
         if not plan.is_bundle:
             return None
 
@@ -219,11 +208,7 @@ class BundlePlanner:
             payload = json.dumps(case, ensure_ascii=False)
             if feedback:
                 payload += "\nYour previous selection was rejected for: " + "; ".join(feedback) + ". Choose a compatible set."
-            try:
-                selection = SlotSelection.model_validate(await self._ask(_SELECTOR_PROMPT, payload, custom_api_key))
-            except Exception as exc:
-                log_debug_telemetry("bundle_selection_failed", {"error": type(exc).__name__})
-                return None
+            selection = await self._ask(_SELECTOR_PROMPT, payload, custom_api_key, SlotSelection)
 
             chosen = self._resolve(plan, candidates, selection)
             if chosen is None:

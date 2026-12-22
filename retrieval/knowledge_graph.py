@@ -904,7 +904,7 @@ class KnowledgeGraph:
         budget = total_budget
         if budget is None:
             try:
-                from agents.commerce_agent import extract_price_ceiling
+                from retrieval.chroma_store import extract_price_ceiling
                 budget = extract_price_ceiling(query)
             except Exception as exc:
                 log_debug_telemetry("bundle_budget_extract_failed", {"error": type(exc).__name__})

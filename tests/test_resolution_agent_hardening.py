@@ -20,6 +20,7 @@ from agents.empathy_resolution_agent import (
     gate_message,
     spawn_background,
 )
+from core.model_rotation import AgentUnavailable
 from services.resolution_adjudication import adjudicate_claim, merge_outcome
 from services.statutory_firewall import FirewallOutcome, StatutoryFacts, apply_firewall
 
@@ -195,13 +196,6 @@ class _ExplodingAgent:
         raise KeyError("matched_policy")
 
 
-class _HangingAgent:
-    timeout_s = 0.05
-
-    async def adjudicate(self, **kwargs):
-        await asyncio.sleep(5)
-
-
 def _claim_kwargs():
     return dict(
         order_id="ORD-20261113-TEST01", product_id="prod_elec_1", claim_reason="Left earbud dead on arrival",
@@ -216,29 +210,6 @@ async def test_agent_exception_degrades_to_pending_review_not_500():
     assert out["decision"] == "PENDING_REVIEW" and out["payout_amount"] == 0.0
     diag = out["adjudication"]["diagnostics"]
     assert diag["status"] == "error" and diag["failure"]["code"] == "AGENT_INTERNAL_ERROR"
-
-
-@pytest.mark.asyncio
-async def test_hung_agent_is_bounded_by_its_own_budget_plus_grace():
-    loop = asyncio.get_running_loop()
-    start = loop.time()
-    out = await adjudicate_claim(**_claim_kwargs(), agent=_HangingAgent(), retention=_Retention(_baseline()))
-    assert loop.time() - start < 1.0
-    assert out["decision"] == "PENDING_REVIEW"
-    assert out["adjudication"]["failure"] == "LLM_TIMEOUT"
-
-
-@pytest.mark.asyncio
-async def test_agent_typed_timeout_is_preserved_over_outer_guard():
-    class _SlowLLM:
-        async def generate(self, messages, **kwargs):
-            await asyncio.sleep(5)
-
-    agent = EmpathyResolutionAgent(llm=_SlowLLM(), killswitch=_OpenSwitch(), timeout_s=0.05)
-    out = await adjudicate_claim(**_claim_kwargs(), agent=agent, retention=_Retention(_baseline()))
-    # Inner attempt returns with real latency, not the outer guard's synthetic value.
-    assert out["adjudication"]["failure"] == "LLM_TIMEOUT"
-    assert out["adjudication"]["latency_ms"] < 250.0
 
 
 # ── Diagnostics observation contract ──
@@ -273,14 +244,6 @@ async def test_attempt_token_usage_is_empty_when_provider_reports_none():
     agent = EmpathyResolutionAgent(llm=llm, killswitch=_OpenSwitch())
     attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
     assert attempt.failure is None and attempt.token_usage == {}
-
-
-@pytest.mark.asyncio
-async def test_schema_invalid_attempt_keeps_consumed_token_usage():
-    llm = ScriptedLLM(["not json"], token_usage={"total_tokens": 77})
-    agent = EmpathyResolutionAgent(llm=llm, killswitch=_OpenSwitch())
-    attempt = await agent.adjudicate(baseline=_baseline(), claim_reason="Left earbud has no sound output at all")
-    assert attempt.failure == "SCHEMA_INVALID" and attempt.token_usage == {"total_tokens": 77}
 
 
 @pytest.mark.asyncio
@@ -420,3 +383,17 @@ def test_adjudicator_prompt_tells_the_model_which_remedy_names_both_amounts():
 
     assert "offer both a refund and store credit" in _ADJUDICATOR_PROMPT
     assert "set remedy to REFUND_OR_STORE_CREDIT" in _ADJUDICATOR_PROMPT
+
+
+@pytest.mark.asyncio
+async def test_slow_models_leave_the_claim_undecided_within_the_budget():
+    class _SlowLLM:
+        async def generate(self, messages, **kwargs):
+            await asyncio.sleep(5)
+
+    agent = EmpathyResolutionAgent(llm=_SlowLLM(), killswitch=_OpenSwitch(), timeout_s=0.05, total_budget_s=0.2)
+    start = asyncio.get_running_loop().time()
+    with pytest.raises(AgentUnavailable) as exc:
+        await adjudicate_claim(**_claim_kwargs(), agent=agent, retention=_Retention(_baseline()))
+    assert exc.value.error_code == "LLM_TIMEOUT"
+    assert asyncio.get_running_loop().time() - start < 1.0

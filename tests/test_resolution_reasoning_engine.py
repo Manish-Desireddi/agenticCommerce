@@ -178,7 +178,7 @@ class TestTier1StrictDatabaseSKUBinding:
         assert eval_res["product_id"] == "prod_00001"
         assert eval_res["original_price_inr"] == mock_verified_order["amount_inr"]
 
-    def test_f1_05_resolution_api_endpoint_strict_sku_binding(self, mock_verified_order):
+    def test_f1_05_resolution_api_endpoint_strict_sku_binding(self, mock_verified_order, approving_adjudicator):
         """API POST /api/v1/commerce/resolution/evaluate-claim validates order against database."""
         response = client.post(
             "/api/v1/commerce/resolution/evaluate-claim",

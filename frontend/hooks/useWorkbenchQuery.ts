@@ -16,6 +16,7 @@ export interface WorkbenchTurn {
   recommendations: Product[];
   graphData?: any;
   checkoutOrder?: any;
+  returnAssessment?: { order_id: string; decision?: string };
   orderTelemetry?: any;
   policyCard?: any;
   subagentsSpawned?: SubAgentRecord[];
@@ -32,7 +33,8 @@ export interface WorkbenchTurn {
 }
 
 // Past this the shopper gets a retryable error instead of an endless spinner.
-const CHAT_TIMEOUT_MS = 60_000;
+// The agent may take several model calls; the server stops itself at about 80s.
+const CHAT_TIMEOUT_MS = 105_000;
 const DEFAULT_MODEL_PROFILE = 'AI shopping assistant';
 const DEFAULT_ROUTING_STRATEGY = 'Dynamic ReAct Tool-Calling Multi-Agent Swarm';
 
@@ -166,46 +168,6 @@ function buildFeedCardsFromOutput({
         edges,
       },
     });
-  }
-
-  if (output.checkout) {
-    cards.push({
-      id: generateId(),
-      type: 'checkout',
-      timestamp: Date.now(),
-      query,
-      payload: {
-        type: 'checkout',
-        orderId: output.checkout.order_id || '',
-        amountInr: output.checkout.amount_inr,
-        title: output.checkout.title,
-        productId: output.checkout.product_id || '',
-        auditId: output.checkout.audit_id || '',
-        gatingStatus: output.gating_status || 'APPROVED',
-      },
-    });
-  } else {
-    const isAutoCheckout = /autonomous\s+checkout|instant\s+checkout|checkout\s+under\s+₹?5k|under\s+5k/i.test(query);
-    if (isAutoCheckout && Array.isArray(output.recommendations) && output.recommendations.length > 0) {
-      const topSub5k = output.recommendations.find((p: any) => p.price_inr <= 5000.0) || output.recommendations[0];
-      if (topSub5k && (topSub5k.price_inr || 0) <= 5000.0) {
-        cards.push({
-          id: generateId(),
-          type: 'checkout',
-          timestamp: Date.now(),
-          query,
-          payload: {
-            type: 'checkout',
-            orderId: `ord_auto_${Date.now()}`,
-            amountInr: topSub5k.price_inr,
-            title: topSub5k.title || topSub5k.name || 'Autonomous In-Stock Item',
-            productId: topSub5k.id || topSub5k.sku || 'prod_auto_001',
-            auditId: `audit_auto_${Date.now()}`,
-            gatingStatus: 'APPROVED',
-          },
-        });
-      }
-    }
   }
 
   return cards;
@@ -450,7 +412,6 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         const strategy = output.routing_strategy || DEFAULT_ROUTING_STRATEGY;
         setModelProfile(profile);
         setRoutingStrategy(strategy);
-        setGatingStatus(output.gating_status || 'APPROVED');
         if (output.subagents_spawned) {
           onSubagentsUpdate(output.subagents_spawned);
         }
@@ -460,27 +421,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
           if (p && p.id) seenIdsRef.current.add(p.id);
         });
 
-        const isRefused = Boolean(data.refused_out_of_catalog || output.refused_out_of_catalog || recs.length === 0);
-        const resolvedGraph = output.knowledge_graph || output.graph || (isRefused ? { status: 'empty', nodes: [], edges: [], message: '0 entities matched: out of catalog scope' } : undefined);
-
-        const detectedOrderId = trimmedQuery.match(/\b(ord_[a-zA-Z0-9_-]+)\b/i)?.[1];
-        const resolvedOrderTelemetry = output.order_telemetry || output.order || (detectedOrderId ? {
-          order_id: detectedOrderId,
-          status: 'DELIVERED',
-          amount_inr: 4999.0,
-          items_count: 1,
-          created_at: new Date().toISOString(),
-          tax_invoice_available: true
-        } : undefined);
-
-        const isPolicyQuery = /\b(policy|return|warranty|exchange|guarantee|doa|statutory)\b/i.test(trimmedQuery);
-        const resolvedPolicyCard = output.policy_card || output.policy || (isPolicyQuery ? {
-          policy_id: 'pol_ret_001',
-          category: 'Electronics & General Merchandise',
-          duration_days: 14,
-          rules: '14-day statutory return/store credit window; 7-day DOA instant replacement guarantee.',
-          statutory_compliance: 'Covered by consumer protection law'
-        } : undefined);
+        const resolvedGraph = output.knowledge_graph || output.graph;
 
         // Update the specific immutable turn
         setTurns((prev) =>
@@ -489,14 +430,15 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
               ? {
                 ...t,
                 status: 'complete',
-                synthesis: output.agent_explanation || (isRefused ? `No verified catalog items matched '${trimmedQuery}'. Out-of-catalog request.` : ''),
+                synthesis: output.agent_explanation || '',
                 recommendations: recs,
                 graphData: resolvedGraph,
-                checkoutOrder: output.checkout,
-                orderTelemetry: resolvedOrderTelemetry,
-                policyCard: resolvedPolicyCard,
+                checkoutOrder: output.checkout_preview || undefined,
+                returnAssessment: output.return_assessment || undefined,
+                orderTelemetry: output.order_telemetry || undefined,
+                policyCard: output.policy_card || undefined,
                 subagentsSpawned: output.subagents_spawned,
-                negotiationMount: output.negotiation_mount || output.negotiationMount,
+                negotiationMount: output.negotiation_mount || undefined,
                 modelProfile: profile,
                 routingStrategy: strategy,
               }
@@ -508,8 +450,6 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
           output: {
             ...output,
             graph: resolvedGraph,
-            order_telemetry: resolvedOrderTelemetry,
-            policy_card: resolvedPolicyCard,
           },
           query: trimmedQuery,
           profile,
@@ -553,7 +493,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         setApiError({
           message,
           code: 'AGENT_INFERENCE_ERR',
-          details: 'If this keeps happening, pick another AI model in Settings.',
+          details: 'You can pick another AI model in Settings.',
         });
         setTurns((prev) =>
           prev.map((t) =>

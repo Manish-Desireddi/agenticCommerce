@@ -4,6 +4,7 @@ from typing import Any, Dict, List, Optional, Tuple
 from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, Header, HTTPException, status
 from pydantic import BaseModel, Field
+from core.model_rotation import AgentUnavailable
 from core.telemetry import log_debug_telemetry
 from core.config import settings
 from services.order_lifecycle import IN_FLIGHT, advance_order, simulation_allowed
@@ -24,7 +25,6 @@ logger = logging.getLogger(__name__)
 router = APIRouter()
 
 # Baseline DB facts + one 1.8s LLM adjudication call + firewall. Exceeding this is infra failure (504).
-ADJUDICATION_TOTAL_TIMEOUT_S = 8.0
 
 
 _USER_KEY_CACHE: Dict[str, Optional[str]] = {}
@@ -210,58 +210,22 @@ async def evaluate_claim(
         defect_hash = hashlib.sha256(req.defect_image_base64.encode("utf-8")).hexdigest()[:16]
 
     try:
-        import asyncio
         import uuid
 
-        # LLM adjudicates the remedy live (1.8s per-call budget inside the agent); the statutory
-        # firewall bounds it afterwards. LLM failure => PENDING_REVIEW, never an auto-approval.
-        try:
-            eval_res = await asyncio.wait_for(
-                adjudicate_claim(
-                    order_id=req.order_id,
-                    product_id=req.product_id,
-                    claim_reason=claim_reason,
-                    days_since_delivery=days_computed,
-                    customer_email=email_computed,
-                    customer_phone=req.customer_phone,
-                    condition_opened=req.condition_opened,
-                    user_api_key=user_api_key,
-                    defect_image_base64=req.defect_image_base64,
-                    defect_image_hash=defect_hash,
-                    shopper_profile=shopper_profile,
-                    user_id=uid,
-                ),
-                timeout=ADJUDICATION_TOTAL_TIMEOUT_S,
-            )
-        except (asyncio.TimeoutError, TimeoutError):
-            log_debug_telemetry("claim_evaluation_infra_timeout", {"order_id": req.order_id, "timeout": ADJUDICATION_TOTAL_TIMEOUT_S})
-            from services.retention_service import retention_service
-            from services.statutory_firewall import apply_firewall, facts_from_baseline
-            from services.resolution_adjudication import merge_outcome, build_deterministic_rubric_audit
-            baseline = await asyncio.to_thread(
-                retention_service.evaluate_claim,
-                order_id=req.order_id,
-                product_id=req.product_id,
-                claim_reason=claim_reason,
-                days_since_delivery=days_computed,
-                customer_email=email_computed,
-                customer_phone=req.customer_phone,
-                condition_opened=req.condition_opened,
-                user_api_key=user_api_key,
-                defect_image_base64=req.defect_image_base64,
-                defect_image_hash=defect_hash,
-                skip_llm=True,
-            )
-            facts = facts_from_baseline(baseline)
-            outcome = apply_firewall(None, facts, failure="LLM_TIMEOUT")
-            eval_res = merge_outcome(baseline, outcome, None, "LLM_TIMEOUT")
-            eval_res["claim_reason"] = claim_reason
-            eval_res["claim_text"] = claim_reason
-            eval_res["evaluation_hmac"] = retention_service.reseal_evaluation(eval_res)
-            try:
-                eval_res["agent_judge_evaluation"] = build_deterministic_rubric_audit(eval_res, "Statutory timeout fallback audit")
-            except Exception:
-                pass
+        eval_res = await adjudicate_claim(
+            order_id=req.order_id,
+            product_id=req.product_id,
+            claim_reason=claim_reason,
+            days_since_delivery=days_computed,
+            customer_email=email_computed,
+            customer_phone=req.customer_phone,
+            condition_opened=req.condition_opened,
+            user_api_key=user_api_key,
+            defect_image_base64=req.defect_image_base64,
+            defect_image_hash=defect_hash,
+            shopper_profile=shopper_profile,
+            user_id=uid,
+        )
         result = AgentExecutionResult(
             task_id=str(uuid.uuid4()),
             status="SUCCESS",
@@ -329,7 +293,7 @@ async def evaluate_claim(
         else:
             raise HTTPException(status_code=status.HTTP_500_INTERNAL_SERVER_ERROR, detail=str(result.output))
 
-    except HTTPException:
+    except (HTTPException, AgentUnavailable):
         raise
     except Exception as e:
         logger.exception("claim evaluation failed")

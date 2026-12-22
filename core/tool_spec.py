@@ -12,7 +12,7 @@ from pydantic import BaseModel, Field
 
 
 class ToolSpec(BaseModel):
-    """Declarative tool specification consumed by the IntentRouter for LLM-driven selection."""
+    """Declarative tool specification published by the MCP server."""
 
     name: str = Field(description="Unique tool identifier used for dispatch")
     description: str = Field(description="Natural language description of what this tool does")

@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import asyncio
 import contextvars
+import re
 import time
 from dataclasses import dataclass, asdict
 from typing import Any, Dict, List, Optional
@@ -230,6 +231,44 @@ def fastest_recent_model(max_ms: Optional[float] = None) -> Optional[str]:
         if ms < best_ms:
             best, best_ms = model_id, ms
     return best
+
+
+# --- ranking for agents ----------------------------------------------------------------------------------------
+FAILURE_MEMORY_S = 600.0
+UNPROVEN_LATENCY_MS = 7000.0   # assumed until a model has answered, so proven fast models go first
+MIN_CAPABLE_PARAMS_B = 8.0     # smaller models rarely follow a multi-step tool protocol
+_SIZE_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)b(?![a-z0-9])", re.IGNORECASE)
+_failures: Dict[str, List[float]] = {}
+
+
+def record_failure(model_id: str) -> None:
+    canonical = canonical_model_id(model_id)
+    now = time.time()
+    _failures[canonical] = [t for t in _failures.get(canonical, []) if now - t < FAILURE_MEMORY_S][-9:] + [now]
+
+
+def _recent_failures(model_id: str) -> int:
+    now = time.time()
+    return sum(1 for t in _failures.get(model_id, []) if now - t < FAILURE_MEMORY_S)
+
+
+def supports_json_mode(model_id: str) -> bool:
+    canonical = canonical_model_id(model_id)
+    known = next((m for m in _catalog if m.id == canonical), None)
+    return known.json_mode if known else canonical == ROUTER_MODEL_ID
+
+
+def ranked_models() -> List[str]:
+    """Listed free models, best first: few recent failures, big enough for tool use, then quickest. The shared
+    router goes last because it can hand the request to any model, including ones that just failed."""
+    def key(m: FreeModel):
+        size = _SIZE_RE.search(m.id)
+        too_small = bool(size and float(size.group(1)) < MIN_CAPABLE_PARAMS_B)
+        fresh = time.time() - _latency_at.get(m.id, 0.0) <= LATENCY_MAX_AGE_S
+        return (m.id == ROUTER_MODEL_ID, too_small, _recent_failures(m.id),
+                _latency_ms[m.id] if fresh and m.id in _latency_ms else UNPROVEN_LATENCY_MS, -m.context_length)
+    ordered = [m.id for m in sorted(_catalog, key=key)]
+    return ordered or [ROUTER_MODEL_ID]
 
 
 def default_model_id() -> str:

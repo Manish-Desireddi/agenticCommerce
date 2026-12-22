@@ -17,7 +17,6 @@ from agents.empathy_resolution_agent import (
     enrich_resolution_output,
     gate_message,
 )
-from services.negotiation_guardrails import DealContext, ReservationFloor, anchored_counter
 from services.resolution_adjudication import (
     adjudicate_claim,
     build_deterministic_rubric_audit,
@@ -279,39 +278,3 @@ def test_build_deterministic_rubric_audit_source():
     assert audit["rubric_scores"]["tradein_validity"] >= 0.0
 
 
-def test_anchored_counter_trimmed_dead_math():
-    """anchored_counter must clamp price correctly without redundant buyer offer math."""
-    floor = ReservationFloor(
-        available=True,
-        reservation_price_inr=1500.0,
-        unit_cost_inr=1200.0,
-        max_discount_pct=25.0,
-        hold_reason=None,
-    )
-    # Case 1: buyer offer is below floor (e.g. ₹1000)
-    ctx = DealContext(
-        list_price_inr=2000.0,
-        floor=floor,
-        requested_quantity=1,
-        stock_quantity=10,
-        buyer_offer_inr=1000.0,
-    )
-    deal_r1 = anchored_counter(ctx, round_no=1)
-    # gap = 2000 - 1500 = 500. round 1 concedes 50% => 2000 - 250 = 1750.
-    assert deal_r1.unit_price_inr == 1750.0
-    assert deal_r1.accepted is False
-
-    # Round 3 concedes 85% of gap => 2000 - 425 = 1575, staying above the floor so it is never revealed
-    deal_r3 = anchored_counter(ctx, round_no=3)
-    assert deal_r3.unit_price_inr == 1575.0
-
-    # Case 2: buyer offer is None
-    ctx_none = DealContext(
-        list_price_inr=2000.0,
-        floor=floor,
-        requested_quantity=1,
-        stock_quantity=10,
-        buyer_offer_inr=None,
-    )
-    deal_none_r1 = anchored_counter(ctx_none, round_no=1)
-    assert deal_none_r1.unit_price_inr == 1750.0

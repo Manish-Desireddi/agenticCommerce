@@ -225,6 +225,23 @@ from fastapi import Request
 from fastapi.responses import JSONResponse
 import traceback
 
+from core.model_rotation import AgentUnavailable
+
+
+@app.exception_handler(AgentUnavailable)
+async def agent_unavailable_handler(request: Request, exc: AgentUnavailable):
+    # 424 rather than 503: the store is up, only the AI it depends on could not answer. 503 would raise the
+    # frontend's site-wide outage banner.
+    logger.warning("agent unavailable on %s: %s attempts=%s", request.url.path, exc.error_code, exc.attempts)
+    headers = {"X-Error-Code": exc.error_code}
+    if exc.retry_after_s:
+        headers["Retry-After"] = str(max(1, round(exc.retry_after_s)))
+    return JSONResponse(status_code=424, headers=headers, content={
+        "detail": exc.customer_message, "code": exc.error_code, "retry_after_s": exc.retry_after_s,
+        "attempts": exc.attempts,
+    })
+
+
 @app.exception_handler(Exception)
 async def global_exception_handler(request: Request, exc: Exception):
     error_id = uuid.uuid4().hex[:12]

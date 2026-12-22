@@ -39,7 +39,8 @@ class CostKillSwitch:
 
     def __init__(
         self,
-        max_tokens_per_minute: int = 150000,
+        # Sized for multi-step agents on free models: OpenRouter's ~20 requests a minute at up to ~15k tokens each.
+        max_tokens_per_minute: int = 400000,
         degradation_threshold_pct: float = 0.80,
         daily_budget_inr: float = 5000.0,
         user_max_tokens_per_minute: int = 30000,

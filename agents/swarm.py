@@ -13,7 +13,6 @@ from core.a2a import aget_negotiation_state, asave_negotiation_state, JsonRpcReq
 from core.redis_bus import redis_bus
 from core.telemetry import log_debug_telemetry, logger as _log
 from core.ttl_cache import TTLCache
-from services.fraud_detector import fraud_scorer
 
 logger = logging.getLogger(__name__)
 
@@ -32,58 +31,6 @@ class BaseAgent:
         
     def default_handler(self, params: Dict[str, Any]) -> Dict[str, Any]:
         return {"error": "Method not found"}
-
-class GatingAgent(BaseAgent):
-    def __init__(self):
-        super().__init__("Gating")
-        
-    def handle_verify_auth(self, params: Dict[str, Any]):
-        from services.transaction_gating import transaction_gating
-        user_id = params.get("user_id") or "guest"
-        amount = float(params.get("amount", 0.0))
-        product_id = params.get("product_id", "")
-        intent = params.get("intent", "purchase")
-
-        eval_result = transaction_gating.evaluate_checkout_intent(
-            amount_inr=amount,
-            product_id=product_id,
-            user_intent=intent,
-            user_id=user_id
-        )
-
-        return {
-            "status": "authenticated" if user_id != "guest" else "guest",
-            "approved": eval_result.get("approved", False),
-            "hitl_required": not eval_result.get("approved", False),
-            "audit_id": eval_result.get("audit_id"),
-            "reason": eval_result.get("reason")
-        }
-
-class ContextAgent(BaseAgent):
-    def __init__(self):
-        super().__init__("Context")
-        
-    def handle_enrich(self, params: Dict[str, Any]):
-        from retrieval.chroma_store import chroma_catalog_store
-        query = params.get("query", "")
-        if query:
-            results = chroma_catalog_store.query_inventory(query)
-            return {"context": "Hydrated from chroma", "results": results}
-        return {"context": "Hydrated"}
-
-class CriticAgent(BaseAgent):
-    def __init__(self):
-        super().__init__("Critic")
-        
-    def handle_evaluate_proposal(self, params: Dict[str, Any]):
-        price = float(params.get("price", 0.0))
-        base_price = float(params.get("base_price", price))
-        if base_price == 0:
-            score = 0
-        else:
-            score = max(0, 100 - abs(price - base_price) / base_price * 100)
-        approved = score > 80
-        return {"approved": approved, "score": score}
 
 _LOYALTY_CACHE_MAX = 256
 _LOYALTY_TTL_S = 300.0
@@ -253,7 +200,6 @@ _CATALOG_ROW_CACHE = TTLCache(ttl_s=30.0)
 
 class MarginOptimizerAgent(BaseAgent):
     """
-    Subagent 1 in the 3-Agent Negotiation Swarm.
     Computes strict statutory GST floors, payment gateway MDR (2.36%),
     stock depth, and buyer historical LTV to reserve the absolute floor price.
     """
@@ -396,7 +342,7 @@ class MarginOptimizerAgent(BaseAgent):
             asyncio.create_task(redis_bus.publish("a2a:telemetry", {
                 "id": str(uuid.uuid4()),
                 "from": "margin_optimizer",
-                "to": "adaptive_critic",
+                "to": "negotiator",
                 "method": "margin.reserve_floor",
                 "params": {
                     "product_id": product_id,
@@ -416,92 +362,12 @@ class MarginOptimizerAgent(BaseAgent):
 
 
 
-class AdaptiveCriticAgent(BaseAgent):
-    """
-    Subagent 2 in the 3-Agent Negotiation Swarm.
-    Evaluates buyer's offer against margin floors and loyalty concession brackets.
-    Critiques aggressive counter-offers and bounds permissible concessions.
-    """
-    def __init__(self):
-        super().__init__("AdaptiveCritic")
-
-    async def handle_critique_concession(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        orig_price = float(params.get("orig_price") or params.get("price") or 0.0)
-        user_offer_str = str(params.get("user_offer") or "")
-        if orig_price <= 0.0 or not params.get("statutory_floor_inr") or not params.get("target_floor_inr"):
-            return {
-                "status": "critique_unavailable",
-                "critique": "Margin evaluation is missing; concession cannot be assessed.",
-                "offer_acceptable": False,
-            }
-        statutory_floor = float(params["statutory_floor_inr"])
-        target_floor = float(params["target_floor_inr"])
-        user_id = params.get("user_id") or "default_user"
-        tier = params.get("loyalty_tier")
-        tier_concession = float(params.get("tier_concession") or 0.0)
-        user_ltv = float(params.get("user_ltv") or 0.0)
-        order_count = int(params.get("order_count") or 0)
-        if not tier:
-            tier, tier_concession, user_ltv, order_count = await acompute_user_loyalty(user_id)
-        velocity = str(params.get("velocity") or "normal")
-
-        numeric_offer, quantity = parse_negotiation_offer(user_offer_str, orig_price)
-
-        critique = "Balanced offer within policy limits."
-        offer_acceptable = True
-        if numeric_offer is not None:
-            if numeric_offer < statutory_floor:
-                critique = f"Offer of ₹{numeric_offer:,.2f} is below statutory margin baseline. Counter at or above baseline."
-                offer_acceptable = False
-            elif numeric_offer < target_floor:
-                critique = f"Offer of ₹{numeric_offer:,.2f} is between baseline and target margin. Approve for {tier} tier."
-                offer_acceptable = (tier in ("PLATINUM", "GOLD"))
-            else:
-                critique = f"Offer of ₹{numeric_offer:,.2f} meets or exceeds target margin requirements."
-                offer_acceptable = True
-
-        recommended_discount = 0.04 + tier_concession
-        if velocity == "high":
-            recommended_discount = max(0.02, recommended_discount - 0.03)
-
-        recommended_price = round(max(statutory_floor, min(orig_price, orig_price * (1.0 - recommended_discount))), 2)
-
-        result = {
-            "status": "critique_completed",
-            "statutory_floor": statutory_floor,
-            "target_floor": target_floor,
-            "tier_concession": tier_concession,
-            "recommended_price": recommended_price,
-            "critique": critique,
-            "offer_acceptable": offer_acceptable
-        }
-
-        try:
-            asyncio.create_task(redis_bus.publish("a2a:telemetry", {
-                "id": str(uuid.uuid4()),
-                "from": "adaptive_critic",
-                "to": "negotiator",
-                "method": "critic.critique_concession",
-                "params": {
-                    "statutory_floor": statutory_floor,
-                    "recommended_price": recommended_price,
-                    "critique": critique[:80],
-                    "offer_acceptable": offer_acceptable
-                },
-                "status": "success",
-                "time": time.time() * 1000
-            }))
-        except Exception as exc:
-            _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
-
-        return result
-
 class NegotiatorAgent(BaseAgent):
     def __init__(self):
         super().__init__("Negotiator")
         
     async def handle_propose_price(self, params: Dict[str, Any]):
-        """Code prices the deal from the cost-derived reservation floor; the AI model only writes the reply.
+        """The AI model decides the deal inside limits derived from real unit cost.
         Floor comes from MarginOptimizerAgent (real unit cost) - never from tool arguments."""
         from agents.deal_negotiator import get_deal_negotiator
         from services.negotiation_guardrails import DealContext, ReservationFloor
@@ -578,8 +444,7 @@ class NegotiatorAgent(BaseAgent):
                 "method": "negotiator.propose_price",
                 "params": {
                     "proposed_price": deal.unit_price_inr,
-                    "source": deal.source,
-                    "failure": deal.failure,
+                    "model": deal.model_profile,
                     "overrides": deal.overrides,
                     "prompt_version_tag": nego_version_tag
                 },
@@ -600,254 +465,9 @@ class NegotiatorAgent(BaseAgent):
             "summary": reasoning,
             "accepted": deal.accepted,
             "offers": deal.offers,
-            "deal_source": deal.source,
-            "deal_failure": deal.failure,
             "deal_overrides": deal.overrides,
-            "wording_retry_after_s": deal.retry_after_s,
+            "model_profile": deal.model_profile,
             "hold_reason": floor.hold_reason,
             "_timings_ms": {"state": round(state_ms), "craft": round((time.perf_counter() - t_craft) * 1000.0), "llm": round(deal.latency_ms), **{f"llm_{k}": round(v) for k, v in deal.stage_ms.items()}},
             "prompt_version_tag": nego_version_tag
         }
-
-
-class FraudWatchdogAgent(BaseAgent):
-    def __init__(self):
-        super().__init__("FraudWatchdog")
-        
-    def handle_scan(self, params: Dict[str, Any]):
-        email = params.get("email", "")
-        phone = params.get("phone", "")
-        amount = float(params.get("amount_inr", 0.0))
-        query = params.get("query", "")
-        ip_address = params.get("ip_address") or "unknown"
-        delivery_address = params.get("delivery_address") or "unknown"
-        res = fraud_scorer.evaluate_risk(email, phone, amount, query)
-        risk_score = res.get("risk_score", 0.0)
-        passed = risk_score < 0.7
-
-        # If rejected, map directly into ecommerce_knowledge_graph
-        fraud_ring_info = []
-        if not passed or risk_score >= 0.7:
-            from retrieval.knowledge_graph import knowledge_graph
-            tx_id = params.get("transaction_id", f"rejected_{uuid.uuid4().hex[:8]}")
-            knowledge_graph.map_fraud_node(
-                transaction_id=tx_id,
-                email=email,
-                phone=phone,
-                ip_address=ip_address,
-                delivery_address=delivery_address,
-                risk_score=risk_score,
-                reasons=[res.get("recommendation", "High fraud risk")]
-            )
-            fraud_ring_info = knowledge_graph.traverse_fraud_rings()
-
-        return {
-            "fraud_probability": risk_score,
-            "passed": passed,
-            "recommendation": res.get("recommendation", ""),
-            "fraud_rings_detected": fraud_ring_info
-        }
-
-class PolicyMatcherAgent(BaseAgent):
-    def __init__(self):
-        super().__init__("PolicyMatcher")
-        
-    def handle_check_compliance(self, params: Dict[str, Any]):
-        from retrieval.policy_store import policy_vector_store
-        action = params.get("action", "")
-        matches = policy_vector_store.search_policies(action) if action else []
-        return {"compliant": len(matches) > 0, "matches": [m["title"] for m in matches] if matches else []}
-
-class TreasurySettlementAgent(BaseAgent):
-    """
-    Treasury & Settlement Specialist Agent.
-    Validates 3-tranche milestone escrow schedules, verifies statutory GST ITC deductions,
-    checks mandate spend ceilings (<= ₹40,000), and computes escrow tranche release dates.
-    """
-    def __init__(self):
-        super().__init__("TreasurySettlement")
-
-    def handle_schedule_tranches(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        total_amount = float(params.get("total_amount_inr", 0.0))
-        hsn_code = str(params.get("hsn_code", "8471"))
-        gst_rate = float(params.get("gst_rate", 0.18))
-        
-        # Max single mandate / tranche ceiling
-        if total_amount > 40000.0:
-            return {
-                "status": "rejected",
-                "reason": "Exceeds autonomous settlement threshold of ₹40,000. Step-up mandate required.",
-                "cap_exceeded": True
-            }
-
-        # 3-Tranche Milestone Escrow: Day 0, Day 15, Day 30
-        t1 = round(total_amount / 3.0, 2)
-        t2 = round(total_amount / 3.0, 2)
-        t3 = round(total_amount - t1 - t2, 2)
-        
-        now = time.time()
-        now_dt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now))
-        d15_dt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 15 * 86400))
-        d30_dt = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime(now + 30 * 86400))
-        
-        gst_base = round(total_amount / (1.0 + gst_rate), 2)
-        gst_tax = round(total_amount - gst_base, 2)
-
-        return {
-            "status": "approved",
-            "total_amount_inr": total_amount,
-            "hsn_code": hsn_code,
-            "gst_rate": gst_rate,
-            "tax_breakdown": {
-                "taxable_amount": gst_base,
-                "gst_amount": gst_tax,
-                "itc_eligible": True
-            },
-            "tranches": [
-                {"tranche": 1, "pct": "33.33%", "amount_inr": t1, "release_date": now_dt, "condition": "Immediate dispatch hold"},
-                {"tranche": 2, "pct": "33.33%", "amount_inr": t2, "release_date": d15_dt, "condition": "15-day verification milestone"},
-                {"tranche": 3, "pct": "33.34%", "amount_inr": t3, "release_date": d30_dt, "condition": "Final delivery sign-off"}
-            ]
-        }
-
-class RiskGuardrailAgent(BaseAgent):
-    """
-    Risk & Guardrail Specialist Agent.
-    Enforces reservation price floors, assesses user episodic trust,
-    and detects abnormal order velocity or fraud ring patterns.
-    """
-    def __init__(self):
-        super().__init__("RiskGuardrail")
-
-    async def handle_evaluate_guardrails(self, params: Dict[str, Any]) -> Dict[str, Any]:
-        offer_price = float(params.get("offer_price", 0.0))
-        reservation_floor = float(params.get("reservation_floor", 0.0))
-        user_id = params.get("user_id", "default_user")
-        
-        # Check 1: Reservation price floor
-        if offer_price < reservation_floor:
-            return {
-                "guardrail_passed": False,
-                "violation": "BELOW_RESERVATION_FLOOR",
-                "reason": f"Offer of ₹{offer_price:,.2f} breaches hard margin floor ₹{reservation_floor:,.2f}."
-            }
-
-        # Check 2: Episodic Trust Score from 3-tier memory
-        try:
-            from core.memory import memory_coordinator
-            shopper_profile = await memory_coordinator.hydrate_shopper_profile(user_id)
-            trust_score = shopper_profile.get("episodic_trust_score", 0.85)
-            return_ratio = shopper_profile.get("return_ratio", 0.0)
-        except Exception:
-            trust_score = 0.85
-            return_ratio = 0.0
-
-        if trust_score < 0.30 or return_ratio > 0.40:
-            return {
-                "guardrail_passed": False,
-                "violation": "ELEVATED_EPISODIC_RISK",
-                "trust_score": trust_score,
-                "return_ratio": return_ratio,
-                "reason": "Account flagged for elevated return velocity or low episodic trust."
-            }
-
-        return {
-            "guardrail_passed": True,
-            "trust_score": trust_score,
-            "return_ratio": return_ratio,
-            "reason": "All economic and behavioral guardrails satisfied."
-        }
-
-# Registry for routing
-DYNAMIC_AGENT_REGISTRY = {}
-A2A_CAPABILITY_CARDS = {}
-
-def register_agent(name: str, agent, capabilities: list = None, cost: float = 0.01, latency_ms: int = 50):
-    DYNAMIC_AGENT_REGISTRY[name] = agent
-    # Construct an A2A Capability Card
-    A2A_CAPABILITY_CARDS[name] = {
-        "id": name,
-        "interfaces": capabilities or ["default"],
-        "cost_per_invocation": cost,
-        "expected_latency_ms": latency_ms,
-        "protocol": "json-rpc-2.0"
-    }
-
-register_agent("gating", GatingAgent(), ["verify_auth"], cost=0.0, latency_ms=10)
-register_agent("context", ContextAgent(), ["enrich"], cost=0.05, latency_ms=200)
-register_agent("critic", CriticAgent(), ["evaluate_proposal"], cost=0.1, latency_ms=500)
-register_agent("margin_optimizer", MarginOptimizerAgent(), ["reserve_floor"], cost=0.05, latency_ms=100)
-register_agent("adaptive_critic", AdaptiveCriticAgent(), ["critique_concession"], cost=0.08, latency_ms=150)
-register_agent("negotiator", NegotiatorAgent(), ["propose_price", "negotiate_refund"], cost=0.15, latency_ms=800)
-register_agent("fraud_watchdog", FraudWatchdogAgent(), ["check_fraud"], cost=0.05, latency_ms=100)
-register_agent("policy_matcher", PolicyMatcherAgent(), ["check_policy"], cost=0.01, latency_ms=50)
-register_agent("treasury_settlement", TreasurySettlementAgent(), ["schedule_tranches"], cost=0.02, latency_ms=40)
-register_agent("risk_guardrail", RiskGuardrailAgent(), ["evaluate_guardrails"], cost=0.03, latency_ms=60)
-
-async def broadcast_agent_capabilities():
-    """A2A dynamic capability broadcasting using Capability Cards"""
-    try:
-        from core.redis_bus import redis_bus
-        await redis_bus.connect()
-        await redis_bus.publish("a2a:broadcast:capabilities", A2A_CAPABILITY_CARDS)
-    except Exception as exc:
-        _log.warning("swarm telemetry/redis side-effect failed: %s", exc)
-
-async def discover_agent_for_method(method: str) -> str:
-    """Dynamic discovery protocol to find the cheapest/fastest agent for a method."""
-    candidates = []
-    for agent_name, card in A2A_CAPABILITY_CARDS.items():
-        if method in card["interfaces"] or "default" in card["interfaces"]:
-            candidates.append(card)
-    
-    if not candidates:
-        return None
-        
-    # Sort by cost, then latency
-    candidates.sort(key=lambda x: (x["cost_per_invocation"], x["expected_latency_ms"]))
-    return candidates[0]["id"]
-
-async def route_a2a_message(agent_name: str, method: str, params: dict):
-    """Routes a JSON-RPC call to a registered agent. A named agent must exist: an unknown name is an error,
-    never silently re-routed to whichever agent is cheapest. Capability discovery applies only when no agent
-    is named."""
-    if not agent_name:
-        agent_name = await discover_agent_for_method(method)
-        if not agent_name:
-            return {"error": f"No agent advertises method {method}"}
-    agent = DYNAMIC_AGENT_REGISTRY.get(agent_name)
-    if not agent:
-        return {"error": f"Agent {agent_name} not found"}
-    card = A2A_CAPABILITY_CARDS.get(agent_name, {})
-    if method not in card.get("interfaces", []) and "default" not in card.get("interfaces", []):
-        return {"error": f"Agent {agent_name} does not expose method {method}"}
-
-    from core.a2a import create_rpc_request
-    req = create_rpc_request(method, params)
-    return await agent.process_rpc(req)
-
-
-async def dispatch_a2a_message(target_agent: str, method: str, params: dict, timeout: int = 15):
-    from core.tasks import process_agent_message
-    from core.redis_bus import redis_bus
-    
-    correlation_id = str(uuid.uuid4())
-    channel = f"a2a:reply:{correlation_id}"
-    
-    async def wait_for_reply():
-        await redis_bus.connect()
-        async with redis_bus.broadcast.subscribe(channel) as subscriber:
-            process_agent_message.delay(target_agent, method, params, correlation_id)
-            async for event in subscriber:
-                data = json.loads(event.message)
-                if data.get('status') == 'success':
-                    return data.get('result')
-                else:
-                    raise RuntimeError(data.get('error', 'Unknown A2A error'))
-                    
-    try:
-        return await asyncio.wait_for(wait_for_reply(), timeout=timeout)
-    except asyncio.TimeoutError:
-        raise TimeoutError(f"A2A dispatch to {target_agent} timed out after {timeout} seconds.")
-
-

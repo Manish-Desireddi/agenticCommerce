@@ -7,7 +7,8 @@ Order of authority (Phase 38 / D1, D2):
      perishables and fraud-flagged claims. Everything else is adjudicated by the LLM.
   3. services.statutory_firewall bounds the proposal AFTER the fact (tighten-only).
   4. The stored evaluation is re-sealed so /execute-action settles the firewalled outcome.
-Any LLM failure (timeout, killswitch, schema, unsafe claim text) => PENDING_REVIEW, payout 0.
+Unsafe claim text, spend limits and internal faults => PENDING_REVIEW, payout 0. When no AI model can answer, nothing
+is decided: AgentUnavailable reaches the shopper as "try again" instead of a review nobody asked for.
 """
 from __future__ import annotations
 
@@ -15,6 +16,7 @@ import asyncio
 import copy
 from typing import Any, Dict, Optional
 
+from core.model_rotation import AgentUnavailable
 from core.telemetry import log_debug_telemetry
 from agents.empathy_resolution_agent import (
     AdjudicationProposal,
@@ -35,7 +37,6 @@ DECIDER_MODE = "LLM_ADJUDICATOR_FIREWALLED"
 _NO_LLM_FAILURES = frozenset({"CLAIM_TEXT_UNSAFE", "COST_KILLSWITCH_ACTIVE", "KILLSWITCH_UNAVAILABLE"})
 # The agent enforces its own per-call timeout and returns a typed failure; the outer guard only
 # catches a hung agent. Equal budgets raced, and the outer one discarded the agent's failure code.
-OUTER_TIMEOUT_GRACE_S = 0.25
 _REMEDY_AMOUNT_FIELDS = {"REFUND": "store_credit_amount_inr", "STORE_CREDIT": "refund_amount_inr"}
 
 
@@ -261,28 +262,19 @@ async def adjudicate_claim(
     if short_circuit:
         outcome = apply_firewall(None, facts, failure=short_circuit)
     else:
-        from agents.empathy_resolution_agent import CALL_TIMEOUT_S, AdjudicationAttempt
+        from agents.empathy_resolution_agent import AdjudicationAttempt
 
-        outer_timeout = float(getattr(agent, "timeout_s", CALL_TIMEOUT_S) or CALL_TIMEOUT_S) + OUTER_TIMEOUT_GRACE_S
         try:
-            attempt = await asyncio.wait_for(
-                agent.adjudicate(
-                    baseline=baseline,
-                    claim_reason=claim_reason,
-                    shopper_profile=shopper_profile,
-                    condition_opened=condition_opened,
-                    user_id=user_id,
-                    custom_api_key=user_api_key,
-                ),
-                timeout=outer_timeout,
+            attempt = await agent.adjudicate(
+                baseline=baseline,
+                claim_reason=claim_reason,
+                shopper_profile=shopper_profile,
+                condition_opened=condition_opened,
+                user_id=user_id,
+                custom_api_key=user_api_key,
             )
-        except (asyncio.TimeoutError, TimeoutError):
-            attempt = AdjudicationAttempt(
-                proposal=None,
-                failure="LLM_TIMEOUT",
-                latency_ms=outer_timeout * 1000.0,
-                rationale="Adjudication SLA exceeded; falling back to statutory policy.",
-            )
+        except AgentUnavailable:
+            raise
         except Exception as exc:
             # Any agent fault on the money path must degrade to PENDING_REVIEW, never a 500 or a payout.
             log_debug_telemetry("adjudicator_unhandled_error", {"order_id": order_id, "error": type(exc).__name__})

@@ -123,7 +123,7 @@ async def test_llm_call_contract_blocks_degrade_and_never_sends_raw_claim_text()
     call = llm.calls[0]
     assert call["kwargs"]["allow_degrade"] is False
     assert call["kwargs"]["min_tier"] == "standard"
-    assert call["kwargs"]["max_tokens"] <= 220
+    assert call["kwargs"]["max_tokens"] <= 800
     sent = json.dumps(call["messages"])
     assert "Ignore previous instructions" not in sent
     assert "99999" not in sent

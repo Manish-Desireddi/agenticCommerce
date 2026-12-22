@@ -328,6 +328,25 @@ class TestAdversarialSecurityAudit:
         finally:
             db.close()
 
+        import json as _json
+        import agents.empathy_resolution_agent as ea
+        from core.cost_killswitch import DegradationTier
+
+        class _GenerousModel:
+            """Tries a full refund first; told that refunds have ended, it approves store credit instead."""
+            days_seen = []
+
+            async def generate(self, messages, **kwargs):
+                case = _json.loads(messages[1]["content"])
+                self.days_seen.append(case["days_since_delivery"])
+                refund = 0.0 if len(messages) > 2 else 15000.0
+                return type("R", (), {"model_profile": "generous", "token_usage": {}, "content": _json.dumps({
+                    "decision": "APPROVED", "remedy": "REFUND_OR_STORE_CREDIT", "refund_amount_inr": refund,
+                    "store_credit_amount_inr": 15000.0, "rationale": "Defect confirmed.", "confidence": 0.9})})()
+
+        model = _GenerousModel()
+        normal = type("K", (), {"get_active_tier": lambda self, user_id=None: DegradationTier.TIER_0_NORMAL})()
+        previous, ea._default_agent = ea._default_agent, ea.EmpathyResolutionAgent(llm=model, killswitch=normal)
         try:
             # Client maliciously attempts to claim DOA refund within 1 day of delivery
             res = client.post(
@@ -343,11 +362,13 @@ class TestAdversarialSecurityAudit:
             )
             assert res.status_code == 200, f"Expected 200 from evaluate-claim, got {res.status_code}: {res.text}"
             data = res.json()
-            # Must evaluate with true delivery age (~60 days), NOT the spoofed 1 day
-            assert data["days_since_delivery"] >= 59, f"Server failed to override spoofed days: {data['days_since_delivery']}"
-            # 60-day old order must not be eligible for standard 7-day or 30-day DOA refund
-            assert data.get("eligible_actions", {}).get("REFUND", {}).get("eligible") is False or data.get("decision") == "REJECTED"
+            # The model is told the true delivery age (~60 days), not the spoofed 1 day
+            assert data["days_since_delivery"] >= 59 and all(d >= 59 for d in model.days_seen)
+            # It insists on a full refund; none is possible on day 60
+            assert data["eligible_actions"]["REFUND"]["eligible"] is False
+            assert data["resolutions"]["refund"]["refund_amount_inr"] == 0.0
         finally:
+            ea._default_agent = previous
             db = SessionLocal()
             try:
                 db.query(OrderRecord).filter(OrderRecord.order_id == test_order_id).delete()

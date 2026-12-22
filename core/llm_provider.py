@@ -63,22 +63,6 @@ class DecodingProfile(str, Enum):
     SPECULATIVE_CASCADE  = "speculative_cascade"    # 8B draft -> frontier verifier cascade
 
 
-CANONICAL_STOP_TOKENS: List[str] = [
-    "\n\nHuman:",
-    "\n\nAssistant:",
-    "```\n\n",
-    "<|im_end|>",
-    "<|eot_id|>"
-]
-
-HEDGING_LOGIT_BIAS: Dict[str, float] = {
-    "maybe": -100.0,
-    "perhaps": -100.0,
-    "possibly": -100.0,
-    "approximately": -50.0
-}
-
-
 class LLMProviderConfig(BaseModel):
     """Descriptor for a registered LLM model."""
 
@@ -449,13 +433,14 @@ class LLMProvider:
         dec_profile = kwargs.get("decoding_profile")
         calc_temp = temperature
         calc_top_p = kwargs.get("top_p")
-        calc_stop = kwargs.get("stop_tokens") or CANONICAL_STOP_TOKENS
+        # Sent only when a caller asks: providers cap stop sequences at four, and logit_bias must be keyed by token id,
+        # so the old defaults (five stops, English words) made some free providers reject the whole request.
+        calc_stop = kwargs.get("stop_tokens")
         calc_logit_bias = kwargs.get("logit_bias")
 
         if dec_profile == DecodingProfile.GREEDY_DETERMINISTIC:
             calc_temp = 0.0
             calc_top_p = 1.0
-            calc_logit_bias = calc_logit_bias or HEDGING_LOGIT_BIAS
         elif dec_profile == DecodingProfile.NUCLEUS_EMPATHY:
             calc_temp = temperature if temperature is not None else 0.35
             calc_top_p = 0.90
@@ -501,7 +486,7 @@ class LLMProvider:
         if not api_key:
             raise ValueError("No OpenRouter API key provided.")
 
-        if picked_model:
+        if picked_model or kwargs.get("single_model"):
             models_to_try = [target_model]
         else:
             # Each extra attempt spends the shared free quota, so the chain is short and free-only.
@@ -543,7 +528,8 @@ class LLMProvider:
                     api_key=api_key,
                     stop_tokens=calc_stop,
                     top_p=calc_top_p,
-                    logit_bias=calc_logit_bias
+                    logit_bias=calc_logit_bias,
+                    **({"reasoning": kwargs["reasoning"]} if kwargs.get("reasoning") else {})
                 )
 
                 # Pillar 11: Reversible PII Unmasking & Post-Unmask Leak Defense
@@ -705,6 +691,7 @@ class LLMProvider:
         stop_tokens: Optional[List[str]] = None,
         top_p: Optional[float] = None,
         logit_bias: Optional[Dict[str, float]] = None,
+        reasoning: Optional[Dict[str, Any]] = None,
     ) -> LLMResponse:
         start = time.perf_counter()
         if not api_key:
@@ -731,6 +718,9 @@ class LLMProvider:
             payload["top_p"] = top_p
         if logit_bias:
             payload["logit_bias"] = logit_bias
+        if reasoning:
+            # Without this, reasoning models spend the whole token budget thinking and return an empty answer.
+            payload["reasoning"] = reasoning
 
         headers = {
             "Authorization": f"Bearer {api_key}",

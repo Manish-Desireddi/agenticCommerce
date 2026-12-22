@@ -16,8 +16,8 @@ from services.negotiation_guardrails import (  # noqa: E402
     DealContext,
     DealOffer,
     DealProposal,
-    anchored_counter,
     bound_deal,
+    round_limit,
     confidential_figures_in,
     derive_reservation,
 )
@@ -225,56 +225,15 @@ def test_gate_ignores_unrelated_numbers():
     assert not confidential_figures_in("This ships in 3 days with a 1 year warranty.", [8123.45], allowed=[9500.0])
 
 
-# ── deterministic anchored fallback ─────────────────────────────────────────
+# ── per-round limit ─────────────────────────────────────────────────────────
 
-def test_anchored_counter_accepts_offer_at_or_above_the_rounds_counter():
-    ctx = _ctx(offer=9300.0)
-    out = anchored_counter(ctx, round_no=1)
-    assert out.accepted is True and out.unit_price_inr == 9300.0
-
-
-def test_offer_between_floor_and_counter_is_countered_not_accepted():
-    probe = _ctx(offer=1000.0)
-    floor = probe.floor.reservation_price_inr
-    counter = anchored_counter(probe, round_no=1).unit_price_inr
-    ctx = _ctx(offer=round((floor + counter) / 2, 2))
-    out = anchored_counter(ctx, round_no=1)
-    assert out.accepted is False and out.unit_price_inr == counter
-
-
-def test_anchored_counter_never_below_floor_and_concedes_by_round():
+def test_round_limit_falls_by_round_but_never_reaches_the_floor():
     ctx = _ctx(offer=1000.0)
     floor = ctx.floor.reservation_price_inr
-    prices = [anchored_counter(ctx, round_no=r).unit_price_inr for r in (1, 2, 3)]
-    assert all(p >= floor for p in prices)
-    assert prices[0] > prices[1] > prices[2]
-    # The deepest counter stays above the floor, so repeated offers never reveal it.
-    assert prices[2] > floor
-    assert anchored_counter(ctx, round_no=5).unit_price_inr == prices[2]
+    limits = [round_limit(ctx, r) for r in range(1, 6)]
+    assert limits[0] > limits[1] > limits[2] == limits[3] == limits[4] > floor + 1.0
 
 
-def test_accept_reject_probing_never_finds_an_accepted_price_at_the_floor():
-    probe = _ctx(offer=1000.0)
-    floor = probe.floor.reservation_price_inr
-    for round_no in range(1, 6):
-        lo, hi = floor, probe.list_price_inr
-        for _ in range(30):
-            mid = (lo + hi) / 2
-            if anchored_counter(_ctx(offer=round(mid, 2)), round_no=round_no).accepted:
-                hi = mid
-            else:
-                lo = mid
-        assert hi > floor + 1.0
-
-
-def test_anchored_counter_holds_list_when_floor_unavailable():
+def test_round_limit_is_the_list_price_when_the_price_is_fixed():
     ctx = DealContext(10000.0, derive_reservation(list_price=10000.0, unit_cost=None), 1, 40, 9000.0, [])
-    out = anchored_counter(ctx, round_no=3)
-    assert out.unit_price_inr == 10000.0 and out.accepted is False
-
-
-def test_anchored_message_never_contains_floor_or_cost():
-    ctx = _ctx(offer=1000.0)
-    out = anchored_counter(ctx, round_no=1)
-    secrets = [ctx.floor.reservation_price_inr, ctx.floor.unit_cost_inr]
-    assert not confidential_figures_in(out.message, secrets, allowed=[out.unit_price_inr, out.unit_price_inr * out.quantity])
+    assert round_limit(ctx, 3) == 10000.0

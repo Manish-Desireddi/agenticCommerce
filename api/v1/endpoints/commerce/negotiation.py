@@ -6,6 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Response, status
 from core.config import settings
 from core.telemetry import log_debug_telemetry
 from core.ttl_cache import TTLCache
+from core.model_rotation import AgentUnavailable
 from services.negotiation_guardrails import tranche_offer
 from core.security import (
     get_verified_caller,
@@ -28,15 +29,15 @@ MAX_NEGOTIATION_ATTEMPTS_PER_HOUR = 12  # per user per item; blocks floor-extrac
 _FLOOR_REVEALING_KEYS = frozenset({
     "reservation_price", "reservation_price_inr", "statutory_floor", "statutory_floor_inr", "target_floor",
     "target_floor_inr", "unit_cogs_inr", "cogs_ratio", "recommended_price", "max_discount_pct", "hold_reason",
-    "deal_overrides", "deal_failure", "wording_retry_after_s",
+    "deal_overrides",
 })
 
 
-def _public_swarm_trace(caller: AuthenticatedIdentity, margin_res: Dict[str, Any], critic_res: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
+def _public_swarm_trace(caller: AuthenticatedIdentity, margin_res: Dict[str, Any], result: Dict[str, Any]) -> Dict[str, Any]:
     """Floor/cost figures are confidential: only merchant admins receive the full swarm trace."""
     if getattr(caller, "role", "") == "merchant_admin":
-        return {"margin_optimizer": margin_res, "adaptive_critic": critic_res, "negotiator": result}
-    return {"negotiator": {"source": result.get("deal_source")}}
+        return {"margin_optimizer": margin_res, "negotiator": result}
+    return {"negotiator": {"model": result.get("model_profile")}}
 
 
 def _public_negotiation_result(result: Dict[str, Any]) -> Dict[str, Any]:
@@ -74,6 +75,18 @@ async def _enforce_negotiation_attempt_cap(caller: AuthenticatedIdentity, produc
             detail="Negotiation limit reached for this item. Please review your offers or check out.",
         )
     return attempts
+
+
+async def _refund_negotiation_attempt(caller: AuthenticatedIdentity, product_id: str) -> None:
+    if settings.environment == "test":
+        return
+    from core.redis_client import get_async_redis_client
+    try:
+        redis = await get_async_redis_client()
+        if redis:
+            await redis.decr(f"neg_attempts:{caller.user_id or caller.sub or 'anonymous'}:{product_id}")
+    except Exception as exc:
+        log_debug_telemetry("negotiation_attempt_refund_failed", {"error": type(exc).__name__})
 
 
 _ALT_SKU_CACHE = TTLCache(ttl_s=120.0)
@@ -147,13 +160,13 @@ class _StageTimer:
         return ", ".join(f"{n};dur={d:.0f}" for n, d in self.stages)
 
 
-@router.post("/negotiate", summary="Negotiate Price via 3-Agent Autonomous Swarm")
+@router.post("/negotiate", summary="Put a price offer to the negotiation agent")
 async def negotiate_price(
     req: NegotiateRequest,
     response: Response,
     caller: AuthenticatedIdentity = Depends(get_verified_caller)
 ):
-    from agents.swarm import DYNAMIC_AGENT_REGISTRY, MarginOptimizerAgent, AdaptiveCriticAgent, NegotiatorAgent
+    from agents.swarm import MarginOptimizerAgent, NegotiatorAgent
     from core.memory import memory_coordinator
     import time
     import json
@@ -258,7 +271,7 @@ async def negotiate_price(
         timer.mark("validate")
 
         # Profile, alternatives and the margin floor read independent stores; run them together.
-        margin_agent = DYNAMIC_AGENT_REGISTRY.get("margin_optimizer") or MarginOptimizerAgent()
+        margin_agent = MarginOptimizerAgent()
         async def _timed(label: str, coro):
             t = time.perf_counter()
             try:
@@ -285,19 +298,7 @@ async def negotiate_price(
 
         calculated_tier = margin_res.get("loyalty_tier") or caller.tier or "STANDARD"
 
-        # Step 2: AdaptiveCriticAgent
-        critic_agent = DYNAMIC_AGENT_REGISTRY.get("adaptive_critic") or AdaptiveCriticAgent()
-        critic_res = await critic_agent.handle_critique_concession({
-            **margin_res,
-            "product_id": req.product_id,
-            "orig_price": orig_price,
-            "user_offer": offer_payload,
-            "user_id": user_id,
-            "loyalty_tier": calculated_tier
-        })
-
-        # Step 3: NegotiatorAgent
-        negotiator_agent = DYNAMIC_AGENT_REGISTRY.get("negotiator") or NegotiatorAgent()
+        negotiator_agent = NegotiatorAgent()
         params = {
             "product_id": req.product_id,
             "product_title": product.get("title") or product.get("name"),
@@ -308,7 +309,6 @@ async def negotiate_price(
             "loyalty_tier": calculated_tier,
             "category": product.get("category", "Tech Accessories"),
             "margin_eval": margin_res,
-            "critic_eval": critic_res,
             "quantity": qty,
             "round": round_num,
             "buyer_message": req.buyer_message or "",
@@ -320,7 +320,6 @@ async def negotiate_price(
                 for a in alt_skus
             ],
         }
-        timer.mark("critic")
         result = await negotiator_agent.handle_propose_price(params)
         timer.mark("negotiator")
         for _name, _ms in (result.pop("_timings_ms", None) or {}).items():
@@ -333,9 +332,7 @@ async def negotiate_price(
 
         is_perishable = bool(margin_res.get("is_perishable"))
         is_scarce = bool(margin_res.get("is_scarce")) or (stock_qty <= 3)
-        buyer_ctx_lower = (req.buyer_message or "").lower()
-        is_b2b_bulk = (quantity >= 10) or any(k in buyer_ctx_lower for k in ["b2b", "reseller", "wholesale", "bulk order", "procurement", "gst invoice", "itc"])
-        is_startup = any(k in buyer_ctx_lower for k in ["startup", "team", "founder", "office", "provision", "workstation", "runway", "seed"])
+        is_b2b_bulk = quantity >= 10
 
         user_num_offer = None
         if req.unit_offer is not None:
@@ -347,24 +344,11 @@ async def negotiate_price(
                 user_num_offer = parsed_offer_val
 
         from agents.swarm import clean_customer_reasoning
-        if is_perishable or is_scarce:
-            accepted = False
-            proposed_price = orig_price
-            decision_str = "COUNTER_OFFER"
-            if is_perishable:
-                reasoning = "Fresh food can't be discounted on a one-off purchase. You can save 10% by subscribing to weekly delivery below."
-            else:
-                reasoning = f"Only {stock_qty} unit(s) are left, so we can't discount this item. You can reserve it by paying in 3 parts."
-        elif hold_reason:
-            accepted = False
-            proposed_price = orig_price
-            decision_str = "COUNTER_OFFER"
-            reasoning = clean_customer_reasoning(str(result.get("summary") or "This item is priced firmly right now."))
-        else:
-            proposed_price = round(float(result["proposed_price"]), 2)
-            accepted = bool(result.get("accepted", False))
-            decision_str = "ACCEPTED" if accepted else "COUNTER_OFFER"
-            reasoning = clean_customer_reasoning(str(result.get("summary") or "Counter-offer prepared for you."))
+        price_fixed = bool(is_perishable or is_scarce or hold_reason)
+        proposed_price = orig_price if price_fixed else round(float(result["proposed_price"]), 2)
+        accepted = bool(result["accepted"]) and not price_fixed
+        decision_str = "ACCEPTED" if accepted else "COUNTER_OFFER"
+        reasoning = clean_customer_reasoning(str(result["summary"]))
 
         total_bundle_price = round(proposed_price * quantity, 2)
         total_savings = round((orig_price - proposed_price) * quantity, 2)
@@ -393,13 +377,10 @@ async def negotiate_price(
         tranche_src = next((o for o in offers if o.get("kind") == "TRANCHE_SPLIT"), None) or tranche_offer(proposed_price, quantity)
         alt_offer = next((o for o in offers if o.get("kind") == "ALTERNATIVE_SKU"), None)
 
-        # Only an item that actually fits the shopper's budget is offered as "within your budget".
+        # Shown only when the agent suggested it; the guardrails already limited it to the buyer's budget.
         alt_pick = None
         if alt_skus:
             alt_pick = next((a for a in alt_skus if alt_offer and str(a["id"]) == str(alt_offer.get("product_id"))), None)
-            if alt_pick is None:
-                in_budget = [a for a in alt_skus if 0 < float(a.get("price_inr") or 0.0) <= target_offer]
-                alt_pick = max(in_budget, key=lambda a: float(a["price_inr"])) if in_budget else None
 
         alt_sku_card = None
         if alt_pick:
@@ -468,7 +449,7 @@ async def negotiate_price(
                     "description": f"Fresh food can't be discounted on a one-off purchase. Subscribe to weekly delivery at ₹{sub_price:,.2f}/unit to save 10%."
                 },
                 alt_sku_card,
-                _tranche_card("Monthly Pantry Split (0% Interest)", "Split pantry bulk supplies into 3 equal monthly installments with zero interest."),
+                _tranche_card("Pay in 3 parts (no interest)", "Pay only 1/3 (₹{first:,.2f}) today. The rest is due on Day 15 and Day 30."),
             ]
         elif is_b2b_bulk:
             alternative_solutions = [
@@ -486,12 +467,6 @@ async def negotiate_price(
                 },
                 _step_card("Buy more, pay less ({qty} units)"),
                 _tranche_card("Pay in 3 parts (no interest)", "Pay only 1/3 (₹{first:,.2f}) today. The rest is due on Day 15 and Day 30."),
-            ]
-        elif is_startup:
-            alternative_solutions = [
-                _tranche_card("Startup Provisioning 3-Tranche Escrow (0% Interest)", "Alleviate startup runway constraints by paying only 1/3 (₹{first:,.2f}) today. Day 15 and Day 30 tranches deduct automatically with zero interest."),
-                _step_card("Team Bulk Step-Up ({qty} Units)"),
-                alt_sku_card,
             ]
         else:
             alternative_solutions = [
@@ -588,7 +563,7 @@ async def negotiate_price(
                     "quantity": quantity,
                     "total_bundle_price": total_bundle_price,
                     "loyalty_tier": calculated_tier,
-                    "archetype": "PERISHABLE_MANDATE" if is_perishable else ("B2B_BULK" if is_b2b_bulk else ("STARTUP_TRANCHE" if is_startup else "STANDARD"))
+                    "archetype": "PERISHABLE_MANDATE" if is_perishable else ("B2B_BULK" if is_b2b_bulk else "STANDARD")
                 }
             ))
         except Exception as ep_err:
@@ -621,17 +596,15 @@ async def negotiate_price(
             "deal_token": deal_token,
             "signature": signature,
             "expires_at": expires_at,
-            # Who wrote the reply. The price never depends on it: "standard" means the model was busy or slow.
-            "reply_by": "ai" if result.get("deal_source") == "LLM" else "standard",
-            "ai_model_busy_for_s": (
-                max(1, round(float(result["wording_retry_after_s"])))
-                if result.get("wording_retry_after_s") is not None else None
-            ),
             "price_held": proposed_price >= orig_price - 0.005,
-            "swarm_trace": _public_swarm_trace(caller, margin_res, critic_res, result),
+            "swarm_trace": _public_swarm_trace(caller, margin_res, result),
             "result": _public_negotiation_result(result)
         }
     except HTTPException:
+        raise
+    except AgentUnavailable:
+        # The shopper got no answer, so the attempt must not use up one of their rounds.
+        await _refund_negotiation_attempt(caller, req.product_id)
         raise
     except Exception as e:
         log_debug_telemetry("negotiate_endpoint_error", {"error": type(e).__name__})

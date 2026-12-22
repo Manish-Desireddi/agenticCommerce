@@ -3,8 +3,7 @@ import logging
 from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, status
 from pydantic import BaseModel, Field
-from core.react_loop import react_loop, ReActUnavailableError
-from fastapi import HTTPException
+from core.react_loop import react_loop
 from agents.base import AgentTask
 from core.security import get_verified_caller, AuthenticatedIdentity
 
@@ -45,15 +44,8 @@ async def trigger_workflow(
         context=request.context,
         parameters=params
     )
-    try:
-        res = await react_loop.execute(task)
-    except ReActUnavailableError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
-            detail="The agent is temporarily unavailable. Please try again shortly.",
-            headers={"X-Error-Code": exc.error_code},
-        )
-    
+    res = await react_loop.execute(task)
+
     return WorkflowRunResponse(
         workflow_id=res.task_id,
         workflow_name=request.workflow_name,

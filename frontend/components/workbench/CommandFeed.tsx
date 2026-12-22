@@ -34,16 +34,15 @@ import type {
 } from '@/types/workbench.types';
 import type { WorkbenchTurn } from '@/hooks/useWorkbenchQuery';
 import { ProductCard } from '@/components/ProductCard';
-import { InlineCheckoutWidget } from '@/components/workbench/InlineCheckoutWidget';
 import { SubAgentSwarmView } from '@/components/SubAgentSwarmView';
+import { sharedA2AStream } from '@/utils/sharedA2AStream';
 import { ErrorState } from '@/components/states/ErrorState';
 import { ShimmerSkeleton } from '@/components/primitives/ShimmerSkeleton';
-import { CatalogPageSkeleton } from '@/components/states/CatalogPageSkeleton';
 import { MagneticButton } from '@/components/primitives/MagneticButton';
 import { AgenticCommerceSpinner } from '@/components/states/LoadingState';
 import { useDelayedLoading } from '@/hooks/useDelayedLoading';
 import { TaxInvoiceModal } from '@/components/TaxInvoiceModal';
-import { triggerOfficialCheckout } from '@/components/OfficialCheckout';
+import type { CheckoutOptions } from '@/components/OfficialCheckout';
 import { formatINR } from '@/utils/formatters';
 
 const KnowledgeGraphCard = dynamic(
@@ -186,13 +185,39 @@ const StatutoryPolicyCard: React.FC<StatutoryPolicyCardProps> = ({ policy }) => 
   );
 };
 
+const PROGRESS: Record<string, string> = {
+  search_products: 'Searching the catalog',
+  get_products: 'Checking product details',
+  goes_well_with: 'Looking for things that go with it',
+  bundle_planner: 'Planning the set',
+  my_orders: 'Looking up your orders',
+  search_policies: 'Reading the store policy',
+  check_return: 'Assessing the return',
+  negotiate_price: 'Negotiating the price',
+  prepare_checkout: 'Preparing checkout',
+};
+
+/** The tool the agent is running right now, from its live event stream. */
+const AgentProgress: React.FC = () => {
+  const [label, setLabel] = useState('Thinking about what you need');
+  useEffect(() => {
+    const since = Date.now();
+    return sharedA2AStream.subscribe((state) => {
+      const latest = state.events.find((e) => e?.event === 'tool_execution_start' || e?.event === 'tool_execution_end');
+      if (!latest || (state.lastUpdated ?? 0) < since) return;
+      setLabel(latest.event === 'tool_execution_start' ? PROGRESS[latest.tool] || 'Working on it' : 'Deciding the next step');
+    });
+  }, []);
+  return <span role="status" className="text-xs font-semibold text-[#FAFAFA]">{label}…</span>;
+};
+
 interface CommandFeedProps {
   turns?: WorkbenchTurn[];
   feedCards: FeedCard[];
   isLoading: boolean;
   onSearch: (query: string, action: 'assist' | 'checkout') => Promise<void>;
   onAddToCart: (product: Product) => void;
-  onCheckout: (product: Product) => Promise<void>;
+  onCheckout: (product: Product, options?: CheckoutOptions) => Promise<void>;
   onResetQuery: () => void;
   onCancelQuery?: () => void;
   modelProfile: string;
@@ -285,24 +310,7 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
 
       case 'text': {
         const payload = card.payload as TextPayload;
-        let content = payload.content;
-        const isFailureText = content?.includes("wasn't able to complete") || content?.includes("I was unable to complete") || content?.includes("ANSWER_NOT_VERIFIED") || content?.includes("Please try rephrasing");
-        if (isFailureText) {
-          // If recommendation, checkout or decision cards exist in feedCards for this query, suppress false-failure summary
-          const siblingCards = feedCards.filter((c) => !card.query || c.query === card.query);
-          const hasProducts = siblingCards.some((c) => c.payload?.type === 'products' && (c.payload as ProductsPayload)?.items?.length > 0);
-          const hasCheckout = siblingCards.some((c) => c.payload?.type === 'checkout');
-          const hasDecision = siblingCards.some((c) => c.payload?.type === 'decision' || c.payload?.type === 'resolution');
-          if (hasProducts) {
-            const prodCard = siblingCards.find((c) => c.payload?.type === 'products');
-            const itemCount = (prodCard?.payload as ProductsPayload)?.items?.length || 0;
-            content = `Found ${itemCount} verified product matches for your request. Browse the catalog options below.`;
-          } else if (hasCheckout) {
-            content = 'Prepared your order checkout details below based on verified catalog records.';
-          } else if (hasDecision) {
-            content = 'Structured policy offer calculated. Review decision details below.';
-          }
-        }
+        const content = payload.content;
         return (
           <div className="blade-card p-4 space-y-2 animate-fade-in">
             <div className="flex items-center flex-wrap gap-2">
@@ -363,35 +371,6 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
               ))}
             </div>
           </div>
-        );
-      }
-
-      case 'checkout': {
-        const payload = card.payload as CheckoutPayload;
-        return (
-          <InlineCheckoutWidget
-            orderId={payload.orderId}
-            amountInr={payload.amountInr}
-            title={payload.title}
-            productId={payload.productId}
-            auditId={payload.auditId}
-            gatingStatus={payload.gatingStatus}
-            onCheckout={async () => {
-              await triggerOfficialCheckout(
-                {
-                  order_id: payload.orderId,
-                  amount_inr: payload.amountInr,
-                  title: payload.title,
-                  product_id: payload.productId,
-                  audit_id: payload.auditId,
-                  negotiation_lease_id: payload.negotiation_lease_id || payload.negotiationLeaseId,
-                },
-                async () => {},
-                (err) => { console.error('Checkout error:', err); }
-              );
-            }}
-            isProcessing={false}
-          />
         );
       }
 
@@ -497,11 +476,8 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
                     <div className="space-y-4 animate-fade-in my-3">
                       <div className="p-3 bg-[#1E1E1E] border border-[#27272A] rounded-lg flex items-center gap-2.5">
                         <AgenticCommerceSpinner size="sm" />
-                        <span className="text-xs font-mono font-semibold text-[#FAFAFA]">
-                          Searching catalog &amp; verifying stock...
-                        </span>
+                        <AgentProgress />
                       </div>
-                      <CatalogPageSkeleton count={3} />
                     </div>
                   )}
 
@@ -625,78 +601,51 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
                     </div>
                   )}
 
-                  {/* Out-of-Catalog Zero-Match Refusal State */}
-                  {turn.status === 'complete' &&
-                    (!turn.recommendations || turn.recommendations.length === 0) &&
-                    !turn.orderTelemetry &&
-                    !turn.policyCard && (
-                      <div className="blade-card p-5 space-y-3 animate-fade-in border-l-4 border-l-amber-500 bg-[#1E1E1E]">
-                        <div className="flex items-center gap-2 text-amber-400">
-                          <ShoppingBag className="w-4 h-4" />
-                          <h3 className="text-sm font-bold uppercase tracking-wider font-sans">
-                            No Verified Catalog Matches Found
-                          </h3>
-                        </div>
-                        <p className="text-sm text-[#A1A1AA] leading-relaxed">
-                          Out-of-catalog request. Our catalog indexes verified Electronics, Apparel, Dairy, Power, and Wearables.
-                        </p>
-                      </div>
-                    )}
+                  {/* The agent prepared a checkout; nothing is ordered until the shopper confirms and pays */}
+                  {turn.checkoutOrder && (
+                    <div className="blade-card p-5 space-y-3 animate-fade-in border-l-4 border-l-[#0052FF] bg-[#1E1E1E]">
+                      <h3 className="text-sm font-bold text-blade-text-primary font-sans">Ready for you to confirm</h3>
+                      <p className="text-sm text-[#A1A1AA]">
+                        {turn.checkoutOrder.quantity} × {turn.checkoutOrder.title} at ₹{formatINR(turn.checkoutOrder.unit_price_inr)} each.
+                        Nothing is ordered until you pay.
+                      </p>
+                      <button
+                        type="button"
+                        onClick={() => onCheckout(
+                          {
+                            id: turn.checkoutOrder.product_id,
+                            title: turn.checkoutOrder.title,
+                            price_inr: turn.checkoutOrder.unit_price_inr,
+                            in_stock: true,
+                          },
+                          {
+                            quantity: turn.checkoutOrder.quantity,
+                            negotiationLeaseId: turn.checkoutOrder.negotiation_lease_id || undefined,
+                            negotiatedPrice: turn.checkoutOrder.negotiation_lease_id ? turn.checkoutOrder.unit_price_inr : undefined,
+                          }
+                        )}
+                        className="h-11 sm:h-9 px-4 rounded-md blade-btn-primary text-xs font-bold cursor-pointer"
+                      >
+                        Review and pay ₹{formatINR(turn.checkoutOrder.amount_inr)}
+                      </button>
+                    </div>
+                  )}
 
-                  {/* Turn Autonomous Checkout Widget */}
-                  {(turn.checkoutOrder ||
-                    (/autonomous\s+checkout|instant\s+checkout|checkout\s+under\s+₹?5k|under\s+5k/i.test(
-                      turn.userQuery
-                    ) &&
-                      turn.recommendations?.some((p) => (p.price_inr || 0) <= 5000))) &&
-                    (() => {
-                      const targetProd =
-                        turn.recommendations?.find((p) => (p.price_inr || 0) <= 5000) ||
-                        turn.recommendations?.[0];
-                      const co = turn.checkoutOrder || {
-                        order_id: `ord_auto_${turn.turnId.slice(0, 8)}`,
-                        amount_inr: targetProd?.price_inr || 0,
-                        title: targetProd?.title || 'Item',
-                        product_id: targetProd?.id || '',
-                        auditId: `audit_auto_${turn.turnId.slice(0, 8)}`,
-                        gating_status: 'APPROVED',
-                      };
-                      return (
-                        <InlineCheckoutWidget
-                          orderId={co.order_id || ''}
-                          amountInr={co.amount_inr}
-                          title={co.title}
-                          productId={co.product_id || ''}
-                          auditId={co.auditId || ''}
-                          gatingStatus={co.gating_status || 'APPROVED'}
-                          onCheckout={async () => {
-                            if (targetProd) {
-                              await onCheckout(targetProd);
-                            } else {
-                              await triggerOfficialCheckout(
-                                {
-                                  order_id: co.order_id || `order_auto_${turn.turnId.slice(0, 8)}`,
-                                  amount_inr: co.amount_inr,
-                                  title: co.title,
-                                  product_id: co.product_id || '',
-                                  audit_id: co.auditId || '',
-                                  negotiation_lease_id: (co as any).negotiation_lease_id,
-                                },
-                                async () => {},
-                                (err) => { console.error('Checkout error:', err); }
-                              );
-                            }
-                          }}
-                          isProcessing={false}
-                        />
-                      );
-                    })()}
+                  {turn.returnAssessment?.order_id && (
+                    <Link
+                      href={`/resolution?order_id=${encodeURIComponent(turn.returnAssessment.order_id)}`}
+                      className="inline-flex items-center gap-1.5 h-11 sm:h-9 px-4 rounded-md blade-btn-primary text-xs font-bold"
+                    >
+                      <ExternalLink className="w-3.5 h-3.5" />
+                      <span>Review and confirm this return</span>
+                    </Link>
+                  )}
 
                   {/* Turn Error */}
                   {turn.status === 'error' && (
                     <div className="space-y-2">
                       <ErrorState
-                        title={isAuthFailure(turn.synthesis) ? 'Please sign in again' : "We couldn't finish that search"}
+                        title={isAuthFailure(turn.synthesis) ? 'Please sign in again' : "The assistant couldn't answer"}
                         message={friendlyError(turn.synthesis)}
                         onRetry={isAuthFailure(turn.synthesis) ? undefined : () => onSearch(turn.userQuery, 'assist')}
                       />

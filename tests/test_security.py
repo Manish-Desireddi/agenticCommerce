@@ -107,61 +107,26 @@ def valid_jwt_token():
 
 
 @pytest.mark.asyncio
-async def test_commerce_chat_jwt_enforcement_and_claims_binding(valid_jwt_token):
-    """Verify /commerce/chat strictly extracts customer claims from Bearer JWT."""
+async def test_commerce_chat_jwt_enforcement_and_claims_binding(valid_jwt_token, monkeypatch):
+    """The agent runs as the identity in the Bearer JWT; nothing in the body can change it."""
+    import core.react_loop as rl
+    from agents.base import AgentExecutionResult
+    seen = {}
+
+    async def fake_execute(task):
+        seen.update(task.parameters["claims"])
+        return AgentExecutionResult(task_id=task.task_id, status="success", output={"recommendations": [], "agent_explanation": "ok"}, latency_ms=1.0)
+
+    monkeypatch.setattr(rl.react_loop, "execute", fake_execute)
     async with AsyncClient(transport=ASGITransport(app=main_app), base_url="http://test") as ac:
         res = await ac.post(
             "/api/v1/commerce/chat",
-            json={"query": "Check stock for gaming accessories", "action": "assist"},
+            json={"query": "Check stock for gaming accessories", "user_id": "attacker", "claims": {"user_id": "attacker"}},
             headers={"Authorization": f"Bearer {valid_jwt_token}"}
         )
-        assert res.status_code == 200
+        assert res.status_code == 200, res.text
+    assert seen["user_id"] == "cust_verified_99" and seen["email"] == "verified.shopper@enterprise.org"
 
-
-@pytest.mark.asyncio
-async def test_trigger_checkout_jwt_enforcement_and_no_body_spoofing(valid_jwt_token):
-    """Verify /commerce/checkout ignores body user spoofing and binds verified claims from JWT."""
-    from agents.base import AgentExecutionResult
-    mock_res = AgentExecutionResult(
-        task_id="checkout_test",
-        status="completed",
-        output={
-            "agent_result": {
-                "metadata": {
-                    "checkout_res": {
-                        "status": "success",
-                        "checkout_status": "APPROVED_AND_READY",
-                        "order_id": "ord_mock_jwt_test",
-                        "amount_inr": 2500.0
-                    }
-                }
-            }
-        },
-        latency_ms=10.0
-    )
-    with patch("core.react_loop.react_loop.execute", new=AsyncMock(return_value=mock_res)):
-        async with AsyncClient(transport=ASGITransport(app=main_app), base_url="http://test") as ac:
-            idem_key = f"idem_jwt_test_{uuid.uuid4().hex[:8]}"
-            res = await ac.post(
-                "/api/v1/commerce/checkout",
-                json={
-                    "product_id": "prod_fan_01",
-                    "user_intent": "Immediate purchase of cooling fan",
-                    "user_id": "attacker_spoofed_user_id"
-                },
-                headers={
-                    "Authorization": f"Bearer {valid_jwt_token}",
-                    "x-idempotency-key": idem_key
-                }
-            )
-            assert res.status_code == 200
-            data = res.json()
-            assert "status" in data
-
-
-# ==============================================================================
-# 3. PII Tokenization & Unmasking Proxy
-# ==============================================================================
 
 def test_pii_proxy_single_pass_tokenize_and_unmask():
     """Verify single-pass regex tokenization and exact lossless detokenization."""

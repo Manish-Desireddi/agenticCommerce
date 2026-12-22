@@ -8,16 +8,15 @@ import { getCookieConsent, saveCookieConsent, saveDetailedConsent, getOrSetVisit
 export const CookieConsentBanner: React.FC = () => {
   const [visible, setVisible] = useState(false);
   const [showDetails, setShowDetails] = useState(false);
+  // First visit: a strip in the page flow, because an overlay at the bottom hid the chat box pinned there.
+  // Reopened from the footer: an overlay, since the strip's place at the top would be off screen.
+  const [isOverlay, setIsOverlay] = useState(false);
   const [analyticsAllowed, setAnalyticsAllowed] = useState(true);
   const [personalizationAllowed, setPersonalizationAllowed] = useState(true);
 
   useEffect(() => {
     // Only show if user has not yet made a choice
-    const consent = getCookieConsent();
-    if (!consent) {
-      const timer = setTimeout(() => setVisible(true), 1000);
-      return () => clearTimeout(timer);
-    }
+    if (!getCookieConsent()) setVisible(true);
   }, []);
 
   useEffect(() => {
@@ -28,6 +27,7 @@ export const CookieConsentBanner: React.FC = () => {
         setAnalyticsAllowed(consent.analytics ?? false);
         setPersonalizationAllowed(consent.personalization ?? false);
       }
+      setIsOverlay(true);
       setVisible(true);
       setShowDetails(true);
     };
@@ -66,10 +66,15 @@ export const CookieConsentBanner: React.FC = () => {
     <div
       role="region"
       aria-label="Cookie Consent Preferences"
-      className="fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-2 right-2 sm:bottom-4 sm:left-4 sm:right-4 md:left-auto md:right-4 md:max-w-lg z-50 animate-in fade-in slide-in-from-bottom-4 duration-300"
+      className={isOverlay
+        ? 'fixed bottom-[max(0.5rem,env(safe-area-inset-bottom))] left-2 right-2 sm:bottom-4 sm:left-4 sm:right-4 md:left-auto md:right-4 md:max-w-lg z-50 animate-in fade-in slide-in-from-bottom-4 duration-300'
+        : 'w-full bg-blade-surface border-b border-blade-border'}
     >
-      <div className="blade-card p-3 sm:p-5 max-h-[60dvh] sm:max-h-[85dvh] overflow-y-auto bg-blade-surface text-blade-high-contrast border border-blade-border flex flex-col gap-4">
-        <div className="flex items-start justify-between gap-3">
+      <div className={isOverlay
+        ? 'blade-card p-3 sm:p-5 max-h-[60dvh] sm:max-h-[85dvh] overflow-y-auto bg-blade-surface text-blade-high-contrast border border-blade-border flex flex-col gap-4'
+        : `w-full max-w-[94vw] 2xl:max-w-[1680px] mx-auto px-4 sm:px-8 lg:px-12 py-3 text-blade-high-contrast flex flex-col gap-3 ${showDetails ? '' : 'lg:flex-row lg:items-center lg:justify-between lg:gap-8'}`}
+      >
+        {isOverlay && <div className="flex items-start justify-between gap-3">
           <div className="flex items-center gap-2.5">
             <div className="hidden sm:block p-2 rounded-lg bg-[#1E1E1E] text-blade-primary-accent">
               <Cookie className="w-5 h-5" />
@@ -86,7 +91,7 @@ export const CookieConsentBanner: React.FC = () => {
           >
             <X className="w-4 h-4" />
           </button>
-        </div>
+        </div>}
 
         <p className="text-[11px] sm:text-xs text-blade-text-secondary leading-snug sm:leading-relaxed">
           We use strictly essential cookies for secure transactions and optional anonymized telemetry to improve the shopping experience. We never sell your personal data.
@@ -140,7 +145,7 @@ export const CookieConsentBanner: React.FC = () => {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 border-t border-blade-border">
+        <div className={`flex flex-wrap items-center justify-between gap-2 shrink-0 ${isOverlay || showDetails ? 'pt-2 border-t border-blade-border' : ''} [&_button]:min-h-[44px] sm:[&_button]:min-h-0`}>
           <button
             type="button"
             onClick={() => setShowDetails(!showDetails)}

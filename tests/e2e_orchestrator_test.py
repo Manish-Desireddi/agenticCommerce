@@ -19,8 +19,8 @@ async def test_a2a_pubsub_correlation_delay():
     channel = f"a2a:reply:{correlation_id}"
     
     async def publish_reply():
-        # A fixed delay races the broker's subscription handshake; republish until the subscriber has the reply.
-        for _ in range(40):
+        # A fixed delay races the broker's subscription handshake; republish until the test cancels this task.
+        while True:
             await asyncio.sleep(0.1)
             await redis_bus.publish(channel, {"status": "A2A_SUCCESS", "correlation_id": correlation_id})
 

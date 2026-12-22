@@ -105,7 +105,7 @@ def test_item_without_a_known_cost_stays_at_list_price(bargaining_model):
 
 def test_when_the_model_is_busy_there_is_no_price_no_lease_and_no_used_round(monkeypatch, costed):
     from core.free_models import FreeModelRateLimited
-    _install(monkeypatch, [FreeModelRateLimited("openrouter/free", 7.2)])
+    _install(monkeypatch, [FreeModelRateLimited("openrouter/free", 40.0)])
     refunded = []
 
     async def note(caller, product_id):
@@ -113,7 +113,7 @@ def test_when_the_model_is_busy_there_is_no_price_no_lease_and_no_used_round(mon
 
     monkeypatch.setattr("api.v1.endpoints.commerce.negotiation._refund_negotiation_attempt", note)
     res = _offer(20000.0)
-    assert res.status_code == 424 and res.headers["Retry-After"] == "7"
+    assert res.status_code == 424 and res.headers["Retry-After"] == "40"
     assert "busy" in res.json()["detail"] and "lease_id" not in res.json()
     assert refunded == [PID]
 

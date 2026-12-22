@@ -1,29 +1,6 @@
-# Agent Topology
+# Agents
 
-The Autonomous Commerce Architecture utilizes a swarm of specialized agents, each adhering to strict boundaries and communicating via JSON-RPC 2.0 and the 12 Enterprise AI Architecture Pillars.
-
-## Unified ReAct Loop
-**Role**: Single tool-calling loop (`core/react_loop.py`) for chat, checkout planning and `/agent/run`
-**Description**: One LLM call per step, every tool executed through the MCP server (`core/mcp_server.py`) with the verified caller context. Final answers are code-gated against tool evidence (amounts, stock claims, citations); failures are typed (`error_code`). Durable checkpoints live in `public.agent_checkpoints`. Replaces the former Master Orchestrator, ReAct engine, re-export shim and dynamic sub-agent spawner.
-
-## Negotiation Swarm
-A fast, stateless sub-group of agents interacting over a shared Upstash Redis memory cache.
-- **Negotiator**: Handles dynamic pricing proposals and counter-offers in real time using true PostgreSQL stock depth and customer loyalty tier bounds (`PLATINUM`, `GOLD`, `SILVER`, `STANDARD`).
-- **AdaptiveCritic**: Analyzes the Negotiator's proposals against organizational guidelines to prevent unprofitable deals.
-- **MarginOptimizer**: Computes real-time statutory margin floors and inventory utility to inform the Negotiator's bottom line while keeping floor values strictly private.
-
-## Execution & Compliance
-Agents executing external API calls and enforcing system integrity.
-- **MandateExecutor**: Interfaces directly with the Agentic Commerce API (Test Mode) to set up and trigger Standing Instructions (Mandates). Highly idempotent and persisted to `public.mandates`.
-- **FraudWatchdog**: Analyzes incoming transactions and JSON-RPC payloads for anomalies, calculating real-time risk scores prior to authorization.
-- **PolicyMatcher & CRAG**: Cross-references executing logic against compliance standards (e.g. warranty, return policies) via Corrective RAG before authorizing transactions or payouts.
-
-## Context & Memory
-- **Context Agent**: The RAG engineer of the swarm. It translates ambiguous product queries into 384-dimensional dense vectors, searching PostgreSQL `public.products` with GIN `tsvector` + `pg_trgm` + `pgvector` indexes.
-- **TransactionGatingAgent**: Verifies access permissions and evaluates per-user single and 24-hour spend limits from `user_settings` before allowing transactions to proceed.
-- **Resolution Desk**: Executes a Maker-Checker post-purchase resolution pipeline (`RetentionService` Maker + `ResolutionJudgeAgent` Checker) persisting to `audit_trail` and `public.store_credit_ledger`.
-- **MCP Protocol**: Exposes tools, prompts, and resources over standard JSON-RPC 2.0 at `POST /api/v1/mcp/rpc`.
-
+How the agents work, what they decide and what code limits: [ACTIVE_AGENTS.md](ACTIVE_AGENTS.md).
 
 ## Empirical Agent Benchmarks
 

@@ -459,3 +459,12 @@ async def test_conversation_is_passed_as_quoted_data_not_as_assistant_turns():
 def test_decisions_are_read_however_the_model_phrases_them(raw, action, args, answer):
     d = parse_decision(raw)
     assert (d.action, d.action_input, d.final_answer) == (action, args, answer)
+
+
+async def test_specs_filled_in_from_memory_are_sent_back():
+    llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final("The Titan Monitor is typically IPX5 rated with 400Hz."),
+                       _final("The Titan Monitor suits you; its listing doesn't mention water resistance.")])
+    res = await _loop(llm).execute(_task())
+    note = json.dumps(llm.calls[2]["messages"])
+    assert "UNGROUNDED_SPEC:IPX5" in note and "UNGROUNDED_SPEC:400Hz" in note
+    assert res.status == "success"

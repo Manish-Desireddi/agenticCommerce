@@ -40,6 +40,8 @@ _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _NOT_SOLD_RE = re.compile(
     r"\b(?:don['’]?t|do not|doesn['’]?t|does not) (?:carry|sell|stock|have)\b|\bno (?:matching )?(?:products?|items?|matches)\b"
     r"|\b(?:couldn['’]?t|could not|didn['’]?t|did not) find\b", re.IGNORECASE)
+# Figures shoppers buy on. Models know the brands and will fill gaps from memory ("typically IPX5").
+_SPEC_RE = re.compile(r"\bIP[X\d]\d\b|\b\d+(?:\.\d+)?\s?(?:mAh|Hz|hours?|hrs?|watts?|W|inch(?:es)?|GB|TB)\b", re.IGNORECASE)
 _STOCK_CLAIM_RE = re.compile(r"\b(?:in stock|out of stock|units? (?:left|available)|only \d+ left|sold out)\b", re.IGNORECASE)
 
 _CORE_PROMPT = (
@@ -52,6 +54,8 @@ _CORE_PROMPT = (
     "- For a setup, kit or outfit, plan the parts and find each one within the total budget.\n"
     "- For comparisons and follow-ups such as 'the cheaper one', use the product ids in the conversation.\n"
     "- Look up orders, policies, prices and stock with tools every time. Policies differ by category.\n"
+    "- State a spec such as water resistance, battery life or power only if a tool returned it for that product; otherwise "
+    "say the listing doesn't mention it. Never fill gaps from memory.\n"
     "- For a problem with something bought, find the order first, then check the return.\n"
     "- When the shopper wants to buy, find the item and call prepare_checkout straight away without asking first: it only "
     "opens a summary they confirm and pay. When they name a price, call negotiate_price.\n"
@@ -241,6 +245,12 @@ def verify_answer(
                 codes.append("UNGROUNDED_AMOUNT")
     if _STOCK_CLAIM_RE.search(answer or "") and "stock" not in " ".join(evidence_texts).lower():
         codes.append("UNGROUNDED_STOCK_CLAIM")
+    if tool_calls:
+        known_text = (" ".join(evidence_texts) + " " + instruction).lower()
+        for spec in _SPEC_RE.findall(answer or ""):
+            figure = spec.lower() if spec.lower().startswith("ip") else re.match(r"[\d.]+", spec).group(0)
+            if not re.search(rf"(?<![\d.]){re.escape(figure)}(?![\d.])", known_text):
+                codes.append(f"UNGROUNDED_SPEC:{spec}")
     if tool_calls == 0 and _NOT_SOLD_RE.search(answer or ""):
         codes.append("NOT_SEARCHED")
     return codes
@@ -512,7 +522,7 @@ class UnifiedReActLoop(BaseAgent):
                     break
                 if codes:
                     rejections += 1
-                    note = f"Self-check rejected your final answer ({', '.join(codes)}). Use only figures, stock and ids returned by tools, then answer again."
+                    note = f"Self-check rejected your final answer ({', '.join(codes)}). Use only prices, stock and specs the tools returned. If a spec is unknown, say it is not listed. Answer again."
                     react_trace.append({"step": iteration, "thought": decision.thought, "action": "VERIFICATION_REJECTED", "observation_summary": note[:200], "status": "failed", "error_code": ",".join(codes)})
                     memory.append({"agent_action_str": raw[:1500], "observation": note})
                     if rejections >= MAX_VERIFICATION_REJECTIONS:

@@ -1290,7 +1290,7 @@ export function ResolutionClient() {
               {auditSource === 'deterministic_rubric' && (
                 <div className="px-2.5 py-1 rounded border border-transparent bg-[#059669] text-white text-xs font-mono font-bold flex items-center gap-2">
                   <span className="w-2 h-2 rounded-full bg-[#FFFFFF]" />
-                  <span>Decided by fixed rules</span>
+                  <span>Checked against store rules</span>
                 </div>
               )}
             </div>

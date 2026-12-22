@@ -127,3 +127,12 @@ async def test_the_budget_bounds_the_whole_search():
 def test_replies_without_an_object_are_unusable(raw):
     with pytest.raises(UnusableReply):
         first_json_object(raw)
+
+
+async def test_once_the_daily_limit_is_hit_later_requests_say_so_without_trying(monkeypatch):
+    import time
+    monkeypatch.setattr(fm, "_global_cooldown_until", time.time() + 600)
+    models = _Models()
+    with pytest.raises(AgentUnavailable) as exc:
+        await _ask(models)
+    assert exc.value.error_code == "DAILY_LIMIT" and "midnight UTC" in exc.value.customer_message and models.calls == []

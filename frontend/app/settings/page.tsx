@@ -384,7 +384,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="flex justify-between gap-3 py-1 border-b border-[#27272A]">
                   <span className="text-[#A1A1AA]">Prices and refunds</span>
-                  <span className="font-bold text-[#FAFAFA] text-right">Set by fixed rules, explained by AI</span>
+                  <span className="font-bold text-[#FAFAFA] text-right">Decided by AI within fixed limits</span>
                 </div>
                 <div className="flex justify-between gap-3 py-1">
                   <span className="text-[#A1A1AA]">Privacy</span>

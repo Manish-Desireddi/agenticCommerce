@@ -18,6 +18,7 @@ from core.free_models import (
     ROUTER_MODEL_ID,
     FreeModelRateLimited,
     cooldown_remaining_s,
+    daily_limit_remaining_s,
     get_free_models,
     ranked_models,
     record_failure,
@@ -55,7 +56,8 @@ class AgentUnavailable(RuntimeError):
     def customer_message(self) -> str:
         wait = f"about {max(1, round(self.retry_after_s))} seconds" if self.retry_after_s else "a moment"
         if self.error_code == "DAILY_LIMIT":
-            return "Today's free AI allowance is used up, so the assistant can't answer until it resets."
+            return ("Today's free AI allowance is used up, so the assistant can't answer until it resets at midnight UTC. "
+                    "Browsing, cart and checkout still work, and you can add your own free OpenRouter key in Settings.")
         if self.error_code == "COST_KILLSWITCH_ACTIVE":
             return "The assistant is paused because its usage limit was reached. Please try again later."
         if self.picked:
@@ -129,6 +131,8 @@ def _unwrap(exc: BaseException) -> BaseException:
 
 
 async def _candidates(prefer: Optional[str], own_key: bool) -> Tuple[List[str], bool]:
+    if not own_key and daily_limit_remaining_s() > 0:
+        raise AgentUnavailable("DAILY_LIMIT", daily_limit_remaining_s())
     await get_free_models()  # cached for 10 minutes; keeps the last good list when OpenRouter is unreachable
     picked = usable_free_model(request_model_or_none())
     if picked:

@@ -149,8 +149,8 @@ export default function CommandPalette() {
       {
         id: 'nav-agents',
         category: 'Navigation',
-        title: 'Multi-Agent Swarm',
-        subtitle: 'Live message bus telemetry & swarm dispatch',
+        title: 'Agent Activity',
+        subtitle: 'See what the assistant did and why',
         icon: Layers,
         keywords: ['agents', 'swarm', 'telemetry', 'bus', 'a2a', 'checkpoints'],
         action: () => {

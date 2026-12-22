@@ -89,6 +89,11 @@ def cooldown_remaining_s(model_id: str) -> float:
     return max(0.0, until - now)
 
 
+def daily_limit_remaining_s() -> float:
+    """Seconds until the account-wide daily free allowance is worth trying again; 0 when it isn't used up."""
+    return max(0.0, _global_cooldown_until - time.time())
+
+
 def parse_retry_after_s(headers: Any) -> Optional[float]:
     """Seconds to wait from `Retry-After` or OpenRouter's `X-RateLimit-Reset` (epoch milliseconds)."""
     try:

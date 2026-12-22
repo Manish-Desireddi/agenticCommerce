@@ -118,7 +118,7 @@ export default function DocsPage() {
     { text: 'Quick check: simple asks are answered at once', tone: 'accent' },
     { text: 'Find matching products and policies', tone: 'warn' },
     { text: 'The agent picks the right tools', tone: 'accent' },
-    { text: 'Rules check prices and refunds', tone: 'danger' },
+    { text: 'Limits check prices and refunds', tone: 'danger' },
     { text: 'You get the answer', tone: 'ok' },
   ];
 
@@ -224,19 +224,19 @@ export default function DocsPage() {
 
           <div className="space-y-6">
             <section className={sectionShell}>
-              {sectionHeader(Gauge, '1. The big idea', 'Rules decide, AI explains')}
+              {sectionHeader(Gauge, '1. The big idea', 'AI decides, limits keep it safe')}
               <div className="space-y-3">
                 <p className={cardText}>
-                  Agents here search the catalog, negotiate prices, split payments and settle returns. Fixed rules decide anything involving money or eligibility. The AI only explains the result in plain words.
+                  An AI agent works out what you need and chooses how to help: search, compare, negotiate, check an order or assess a return. Fixed limits stop it going too far. It can't sell below cost, refund outside the policy or place an order for you.
                 </p>
                 <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
                   <div className={card}>
-                    <span className={cardTitle}>Simple asks are instant</span>
-                    <p className="text-xs text-[#71717A]">Order tracking, price checks and common questions are answered directly, without waiting for an AI model.</p>
+                    <span className={cardTitle}>It looks things up</span>
+                    <p className="text-xs text-[#71717A]">Prices, stock, orders and policies come from the store's records every time. An answer that doesn't match them is sent back.</p>
                   </div>
                   <div className={card}>
                     <span className={cardTitle}>Safe when something breaks</span>
-                    <p className="text-xs text-[#71717A]">If a service is down, the store tells you to try again rather than guessing with your money.</p>
+                    <p className="text-xs text-[#71717A]">If the AI models are busy, the store says so and asks you to try again. It never makes up an answer.</p>
                   </div>
                   <div className={card}>
                     <span className={cardTitle}>Return rules are fixed</span>

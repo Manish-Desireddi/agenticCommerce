@@ -1466,32 +1466,9 @@ def build_live_workbench_subgraph(
             if not cs_cat or cs_cat in allowed_cats:
                 upgrade_items.append(cs)
 
-    if not upgrade_items and top_recs:
-        try:
-            from database.models import SessionLocal
-            from sqlalchemy import text
-            with SessionLocal() as db:
-                prim_cat = str(top_recs[0].get("category", "Electronics")).strip()
-                allowed_affinities = CATEGORY_AFFINITY_MAP.get(prim_cat, [prim_cat])
-                cross_candidates = [c for c in allowed_affinities if c.lower() != prim_cat.lower()]
-                target_cat = cross_candidates[0] if cross_candidates else prim_cat
-                res = db.execute(text("""
-                    SELECT id, sku, title, category, price_inr
-                    FROM products
-                    WHERE in_stock = true AND LOWER(category) = LOWER(:cat)
-                    ORDER BY price_inr ASC
-                    LIMIT 2;
-                """), {"cat": target_cat}).fetchall()
-                for r in res:
-                    upgrade_items.append({
-                        "id": str(r[0]),
-                        "sku": str(r[1]),
-                        "title": str(r[2]),
-                        "category": str(r[3]),
-                        "price_inr": float(r[4])
-                    })
-        except Exception:
-            pass
+    # Pairings come only from retrieval's cross-sell (same brand or a complementary category). The old fallback ran a
+    # blocking query for the cheapest item in another category on every search and showed it as a 10%-off bundle,
+    # which was neither related nor discounted.
 
     for up_idx, up in enumerate(upgrade_items[:2]):
         up_node_id = f"node_bundle_{up_idx}"
@@ -1500,7 +1477,7 @@ def build_live_workbench_subgraph(
         is_step_up = up_price > float(top_recs[0].get("price_inr", 0.0) or 0.0) if top_recs else False
         node_type = "Upgrade" if is_step_up else "Bundle"
         rel_type = "UPGRADE_TIER" if is_step_up else "FREQUENTLY_PAIRED_WITH"
-        rel_label = "Step-Up Tier" if is_step_up else "Bundle (10% Off)"
+        rel_label = "Step-up option" if is_step_up else "Goes well with it"
 
         nodes.append({
             "id": up_node_id,

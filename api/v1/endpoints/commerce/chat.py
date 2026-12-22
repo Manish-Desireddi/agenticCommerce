@@ -152,7 +152,8 @@ async def commerce_chat(
             from retrieval.knowledge_graph import build_live_workbench_subgraph
             graph_data = build_live_workbench_subgraph(
                 query=req.query,
-                products=recs,
+                products=[r for r in recs if not r.get("is_cross_sell")],
+                cross_sells=[r for r in recs if r.get("is_cross_sell")],
                 constraints={"max_price_inr": max_price_inr, "triage_route": triage.route.value}
             )
         else:

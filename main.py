@@ -180,6 +180,8 @@ app.add_middleware(ObservabilityMiddleware)
 app.add_middleware(RateLimitMiddleware, rate_limit=100, window=60)
 from core.model_selection import ModelSelectionMiddleware
 app.add_middleware(ModelSelectionMiddleware)
+from core.model_budget import ClientIPMiddleware
+app.add_middleware(ClientIPMiddleware)
 
 # 2. Outermost Middleware: CORSMiddleware must wrap all inner layers
 # Exact origins only: a *.vercel.app regex with credentials trusts every Vercel tenant.

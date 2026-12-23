@@ -47,6 +47,8 @@ The round comes from a server-side attempt counter, never from the client. An at
 
 **Resolution.** Claim text is screened before the model sees it. The model's proposal then goes through a statutory firewall that can lower amounts or flip an approval to rejection or review, and can never raise a payout. Timeouts, provider errors and schema failures land in `PENDING_REVIEW` with no payout.
 
+**Free-quota budget.** The store shares one free OpenRouter account, about 50 requests a day. `core/model_budget.py` replays a cached reply only for the exact same prompt. Prompts include live tool results, so a changed price or stock level always reaches a model, and every cached reply passes the caller's own check again. It also gives each visitor and IP a daily share of live calls; cache hits and visitors using their own key don't count. A similar-prompt cache was rejected on purpose: "under 10k" and "under 15k" embed almost the same.
+
 **Payments.**
 - `create-order` signs an HMAC over the amount, credit, gateway order, product and quantity, so `verify-payment` never trusts a client figure.
 - Stock is decremented with a conditional `UPDATE ... WHERE stock_quantity >= qty` before any money is captured.
@@ -149,6 +151,7 @@ All routes are under `/api/v1`.
 | `POST` | `/webhooks/razorpay` | HMAC-verified gateway events, exactly once |
 | `POST` | `/mcp/rpc` | MCP JSON-RPC 2.0: `tools/list`, `tools/call` |
 | `GET` | `/stream/a2a` | Server-sent agent activity for the caller |
+| `GET` | `/models/budget` | Today's model reply cache hits, misses and per-visitor limits |
 | `GET` | `/health/live`, `/health` | Liveness and dependency health |
 
 ---
@@ -168,8 +171,8 @@ npx playwright test tests/e2e_storefront.spec.ts
 ## Known limitations
 
 - **Free models:** the store runs on free OpenRouter models, so latency and availability vary. The agent says so rather than answering from a script.
-- **Per-user cost limit:** the kill-switch partitions usage by user, but the main LLM call does not pass the user id yet, so only the global limit applies.
-- **No response cache:** repeated questions reach a model every time.
+- **Quota cap per IP:** the per-IP part of the daily share trusts the proxy headers `api/rate_limiter.py` reads, which a client can set unless the host strips them.
+- **Cache hit rate:** the hit rate depends on how often visitors ask the same thing; `GET /api/v1/models/budget` reports it, and no figure is published yet.
 - **English-only embeddings:** `all-MiniLM-L6-v2` handles Hinglish and Devanagari queries poorly.
 - **Test-mode payments:** Razorpay runs in test mode. Reconciliation is not yet scheduled as a cron job.
 

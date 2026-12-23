@@ -34,6 +34,16 @@ can phrase it, the rule itself is shown.
 OpenRouter's free tier allows about 20 requests a minute, plus a daily total for the whole account: 50, or 1,000 once the
 account has bought $10 of credit. One chat message uses 1 to 6 requests.
 
+To make that last, `core/model_budget.py` sits in front of every model call:
+- **Reply cache.** A reply is reused only for the exact same prompt, temperature, token limit and pinned model.
+  Prompts carry live tool results, so a changed price or stock level never gets an old answer. A cached reply goes
+  through the caller's own check again, and the shopping agent evicts any reply its answer check rejects. There is
+  no similar-prompt cache: "under 10k" and "under 15k" embed almost alike.
+- **Daily share.** Each signed-in visitor gets 25 live calls a day and each IP 75, so minting new guests does not
+  escape the cap. Cache hits and visitors using their own key are not counted. Over the cap, the visitor is told
+  and pointed to adding their own free key.
+- Both fail open if Redis is down. `GET /api/v1/models/budget` shows today's hits, misses and hit rate.
+
 ## What the model can't do
 
 It cannot place an order, take money, issue a refund or act for anyone but the signed-in caller. Tools receive the

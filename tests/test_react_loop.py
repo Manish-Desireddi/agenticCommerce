@@ -195,6 +195,21 @@ async def test_final_answer_with_ungrounded_price_is_rejected_then_corrected():
     assert "UNGROUNDED_AMOUNT" in json.dumps(llm.calls[2]["messages"])
 
 
+async def test_a_rejected_answer_is_evicted_from_the_reply_cache(monkeypatch):
+    import core.model_budget as mb
+    forgotten = []
+
+    async def record(key):
+        forgotten.append(key)
+
+    monkeypatch.setattr(mb, "forget", record)
+    llm = ScriptedLLM([_tool("rag_search", query="monitor"), _final("The Titan Monitor is only ₹4,999.00 today."), _final(GROUNDED, [])])
+    res = await _loop(llm).execute(_task())
+    assert res.status == "success"
+    # Only the rejected answer is dropped, so the same prompt is never replayed from cache.
+    assert len(forgotten) == 1 and forgotten[0].startswith(mb.CACHE_PREFIX)
+
+
 async def test_price_claim_without_any_tool_call_is_rejected():
     llm = ScriptedLLM([_final("It costs ₹19,999.00."), _final("Happy to help, what are you shopping for?")])
     res = await _loop(llm).execute(_task())

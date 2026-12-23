@@ -117,6 +117,24 @@ async def check_model_health(
     return result
 
 
+@router.get('/budget', summary="Today's model reply cache hits and the per-visitor live-call limits")
+async def model_budget_stats() -> Dict[str, Any]:
+    """Each cache hit is one request not spent on the shared free OpenRouter quota. Aggregate counts only."""
+    from core.config import settings
+    from core.model_budget import daily_stats
+    stats = await daily_stats()
+    lookups = stats["hits"] + stats["misses"]
+    return {
+        "day_utc": time.strftime("%Y-%m-%d", time.gmtime()),
+        "cache_hits": stats["hits"],
+        "cache_misses": stats["misses"],
+        "hit_rate": round(stats["hits"] / lookups, 3) if lookups else None,
+        "cache_ttl_s": settings.model_cache_ttl_s,
+        "live_calls_per_user_day": settings.model_requests_per_user_day,
+        "live_calls_per_ip_day": settings.model_requests_per_ip_day,
+    }
+
+
 @router.get('/free', summary="Free OpenRouter models a visitor can pick for their own requests")
 async def list_free_models(
     caller: AuthenticatedIdentity = Depends(get_verified_caller_or_shopper)

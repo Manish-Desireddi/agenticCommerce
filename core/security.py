@@ -308,6 +308,14 @@ def identity_for_api_key(api_key: Optional[str]) -> Optional[AuthenticatedIdenti
     )
 
 
+def _bind_model_caller(identity: AuthenticatedIdentity) -> AuthenticatedIdentity:
+    """Live model calls in this request count against this shopper's daily share of the free quota. Only token
+    identities are bound: an API-key identity is shared by every client holding the key."""
+    from core.model_budget import caller_user_id
+    caller_user_id.set(identity.user_id or identity.sub)
+    return identity
+
+
 async def get_verified_caller(
     credentials: Optional[HTTPAuthorizationCredentials] = Security(http_bearer_scheme),
     api_key: Optional[str] = Security(api_key_header),
@@ -318,7 +326,7 @@ async def get_verified_caller(
     When a valid X-API-Key is presented, synthesizes an AuthenticatedIdentity for the caller.
     """
     if credentials and credentials.credentials:
-        return await get_current_identity(credentials=credentials)
+        return _bind_model_caller(await get_current_identity(credentials=credentials))
 
     if api_key and api_key.strip():
         identity = identity_for_api_key(api_key)
@@ -348,7 +356,7 @@ async def get_verified_caller_or_shopper(
     """
     try:
         if credentials and credentials.credentials:
-            return await get_current_identity(credentials=credentials)
+            return _bind_model_caller(await get_current_identity(credentials=credentials))
     except HTTPException:
         pass
 

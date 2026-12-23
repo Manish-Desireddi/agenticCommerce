@@ -28,6 +28,7 @@ from core.free_models import (
     supports_json_mode,
     usable_free_model,
 )
+from core import model_budget
 from core.telemetry import log_debug_telemetry
 
 MIN_ATTEMPT_S = 1.0
@@ -63,6 +64,9 @@ class AgentUnavailable(RuntimeError):
         if self.error_code == "DAILY_LIMIT":
             return ("Today's free AI allowance is used up, so the assistant can't answer until it resets at midnight UTC. "
                     "Browsing, cart and checkout still work, and you can add your own free OpenRouter key in Settings.")
+        if self.error_code == "USER_DAILY_LIMIT":
+            return ("You've used today's share of the store's free AI allowance; it resets at midnight UTC. "
+                    "Browsing, cart and checkout still work, and you can add your own free OpenRouter key in Settings.")
         if self.error_code == "COST_KILLSWITCH_ACTIVE":
             return "The assistant is paused because its usage limit was reached. Please try again later."
         if self.picked:
@@ -88,6 +92,9 @@ class ModelReply:
     latency_ms: float
     token_usage: Dict[str, int] = field(default_factory=dict)
     attempts: List[Dict[str, Any]] = field(default_factory=list)
+    cached: bool = False
+    # Pass to model_budget.forget() when a later check rejects this reply, so the prompt is answered live next time.
+    cache_key: Optional[str] = None
 
 
 def strip_reasoning(raw: str) -> str:
@@ -156,18 +163,54 @@ async def _candidates(own_key: bool) -> Tuple[List[str], bool]:
     return ranked, False
 
 
-async def ask_model(messages: List[Dict[str, str]], parse: Callable[[str], Any], *, budget_s: float, **options: Any) -> ModelReply:
-    """One usable answer within `budget_s`. If every model is busy but one frees up within seconds, wait for it once."""
-    start = time.perf_counter()
+async def ask_model(messages: List[Dict[str, str]], parse: Callable[[str], Any], *, budget_s: float,
+                    user_id: Optional[str] = None, **options: Any) -> ModelReply:
+    """One usable answer within `budget_s`. If every model is busy but one frees up within seconds, wait for it once.
+    `user_id` is the verified caller: live calls count against their daily share of the free quota."""
+    token = model_budget.caller_user_id.set(user_id) if user_id else None
     try:
-        return await _ask_once(messages, parse, budget_s=budget_s, **options)
-    except AgentUnavailable as exc:
-        left = budget_s - (time.perf_counter() - start)
-        wait = exc.retry_after_s
-        if exc.error_code != "MODEL_RATE_LIMITED" or wait is None or wait > MAX_BUSY_WAIT_S or left < wait + MIN_AFTER_WAIT_S:
-            raise
-        await asyncio.sleep(wait + 0.2)
-        return await _ask_once(messages, parse, budget_s=left - wait - 0.2, **options)
+        hit = await _from_cache(messages, parse, **options)
+        if hit is not None:
+            return hit
+        start = time.perf_counter()
+        try:
+            return await _ask_once(messages, parse, budget_s=budget_s, **options)
+        except AgentUnavailable as exc:
+            left = budget_s - (time.perf_counter() - start)
+            wait = exc.retry_after_s
+            if exc.error_code != "MODEL_RATE_LIMITED" or wait is None or wait > MAX_BUSY_WAIT_S or left < wait + MIN_AFTER_WAIT_S:
+                raise
+            await asyncio.sleep(wait + 0.2)
+            return await _ask_once(messages, parse, budget_s=left - wait - 0.2, **options)
+    finally:
+        if token is not None:
+            model_budget.caller_user_id.reset(token)
+
+
+def _key_for(messages: List[Dict[str, str]], options: Dict[str, Any]) -> str:
+    from core.free_models import requested_model
+    return model_budget.cache_key(
+        messages, temperature=options.get("temperature", 0.0), max_tokens=options.get("max_tokens", 0),
+        expects_json=options.get("expects_json", True), pinned_model=requested_model.get(),
+    )
+
+
+async def _from_cache(messages: List[Dict[str, str]], parse: Callable[[str], Any], **options: Any) -> Optional[ModelReply]:
+    key = _key_for(messages, options)
+    t0 = time.perf_counter()
+    entry = await model_budget.cached_reply(key)
+    if entry is None:
+        return None
+    try:
+        # The same check a live reply gets; a reply that no longer passes (its bounds changed) is answered live.
+        value = parse(entry["raw"])
+    except Exception as exc:
+        log_debug_telemetry("model_cache_reply_rejected", {"error": type(exc).__name__})
+        await model_budget.forget(key)
+        return None
+    log_debug_telemetry("model_cache_hit", {"model": entry.get("model")})
+    return ModelReply(value=value, model_id=str(entry.get("model") or ""), model_profile=str(entry.get("profile") or ""),
+                      latency_ms=(time.perf_counter() - t0) * 1000.0, cached=True, cache_key=key)
 
 
 async def _ask_once(
@@ -199,6 +242,10 @@ async def _ask_once(
             kwargs: Dict[str, Any] = {}
             if expects_json and supports_json_mode(model_id):
                 kwargs["response_format"] = {"type": "json_object"}
+            try:
+                await model_budget.charge_live_call(own_key=bool(custom_api_key))
+            except model_budget.QuotaExceeded as quota:
+                raise AgentUnavailable("USER_DAILY_LIMIT", quota.retry_after_s, picked, attempts) from quota
             t0 = time.perf_counter()
             try:
                 resp = await asyncio.wait_for(
@@ -236,10 +283,14 @@ async def _ask_once(
                 break
             record_latency(model_id, (time.perf_counter() - t0) * 1000.0)
             _answering_model.set(model_id)
+            profile = str(getattr(resp, "model_profile", "") or model_id)
+            key = _key_for(messages, {"temperature": temperature, "max_tokens": max_tokens, "expects_json": expects_json})
+            await model_budget.store_reply(key, raw, model_id, profile)
             return ModelReply(
-                value=value, model_id=model_id, model_profile=str(getattr(resp, "model_profile", "") or model_id),
+                value=value, model_id=model_id, model_profile=profile,
                 latency_ms=(time.perf_counter() - start) * 1000.0,
                 token_usage=usage if isinstance(usage := getattr(resp, "token_usage", None), dict) else {}, attempts=attempts,
+                cache_key=key,
             )
         slow_failures += not isinstance(last, FreeModelRateLimited)
         if deadline - time.perf_counter() < MIN_ATTEMPT_S or slow_failures >= MAX_SLOW_FAILURES:

@@ -552,7 +552,9 @@ class LLMProvider:
                 # Pillar 9: Track real token consumption
                 p_toks = res.token_usage.get("prompt_tokens", 0)
                 c_toks = res.token_usage.get("completion_tokens", 0)
-                cost_killswitch.record_usage(p_toks, c_toks, model_id=model_id)
+                from core.model_budget import caller_user_id
+                # Per-user partition: one caller's burst must not degrade the assistant for everyone else.
+                await cost_killswitch.arecord_usage(p_toks, c_toks, model_id=model_id, user_id=caller_user_id.get())
 
                 # Pillar 10: Asynchronous Shadow Routing Comparator
                 if not kwargs.get("is_shadow", False) and not model_id.startswith("shadow_"):

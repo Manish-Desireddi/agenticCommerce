@@ -17,6 +17,7 @@ from typing import Any, Awaitable, Callable, Dict, List, Optional
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from agents.base import AgentExecutionResult, AgentTask, BaseAgent
+from core import model_budget
 from core.model_rotation import AgentUnavailable, UnusableReply, ask_model, first_json_object, strip_reasoning
 from core.telemetry import ExecutionTimer, log_debug_telemetry
 from retrieval.product_kinds import kinds_in, kinds_in_stock
@@ -36,7 +37,9 @@ _IDENTITY_KEYS = frozenset({
     "user_id", "customer_id", "sub", "email", "customer_email", "phone", "customer_phone",
     "claims", "authenticated_claims", "caller_context",
 })
-_CONTEXT_KEYS = ("action", "session_id", "product_id", "seen_product_ids", "customer_tier", "max_price_inr")
+# session_id is left out: identity is bound by the server, and a per-session value in the prompt would stop
+# identical questions from different visitors sharing a cached model reply.
+_CONTEXT_KEYS = ("action", "product_id", "seen_product_ids", "customer_tier", "max_price_inr")
 _AMOUNT_RE = re.compile(r"(?:₹|\bRs\.?|\bINR)\s*([\d,]+(?:\.\d+)?)", re.IGNORECASE)
 _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _NOT_SOLD_RE = re.compile(
@@ -577,6 +580,7 @@ class UnifiedReActLoop(BaseAgent):
                     break
                 if codes:
                     rejections += 1
+                    await model_budget.forget(reply.cache_key)
                     note = f"Self-check rejected your final answer ({', '.join(codes)}). Use only prices, stock and specs the tools returned. If a spec is unknown, say it is not listed. NOT_SEARCHED means the store may well sell it: search for it first. Answer again."
                     react_trace.append({"step": iteration, "thought": decision.thought, "action": "VERIFICATION_REJECTED", "observation_summary": note[:200], "status": "failed", "error_code": ",".join(codes)})
                     memory.append({"agent_action_str": raw[:1500], "observation": note})
@@ -593,6 +597,7 @@ class UnifiedReActLoop(BaseAgent):
             # ── tool call ───────────────────────────────────────────────
             tool_name = decision.action.strip()
             if tool_name not in tools_by_name:
+                await model_budget.forget(reply.cache_key)
                 react_trace.append({"step": iteration, "thought": decision.thought, "action": tool_name, "status": "failed", "error_code": "UNKNOWN_TOOL"})
                 memory.append({"agent_action_str": raw[:1500], "observation": json.dumps({"error_code": "UNKNOWN_TOOL", "message": f"Tool '{tool_name[:40]}' is not available. Use one of: {sorted(tools_by_name)}"})})
                 continue

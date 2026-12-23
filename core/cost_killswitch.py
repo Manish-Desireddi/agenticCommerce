@@ -137,6 +137,10 @@ class CostKillSwitch:
             u_win.append((now, total_tokens))
             self._user_window_sums[user_id] += total_tokens
             self._prune_user_window(user_id, now)
+            # A window is otherwise pruned only when its user calls again, so one-visit guests would accumulate.
+            if len(self._user_windows) > 5000:
+                for idle in [u for u, w in self._user_windows.items() if w and w[-1][0] < now - 60.0]:
+                    self._prune_user_window(idle, now)
 
         await self._async_broadcast_usage(now, total_tokens, user_id)
 

@@ -129,6 +129,12 @@ class Settings(BaseSettings):
     transaction_daily_cap_inr: float = Field(default=500000.0, validation_alias="TRANSACTION_DAILY_CAP_INR")
     redis_url: str = Field(default="redis://localhost:6379/0", validation_alias="REDIS_URL")
 
+    # The store shares one free OpenRouter account (about 50 requests a day without credit), so repeat prompts are
+    # served from cache and each visitor gets a slice of the live calls. 0 turns either control off.
+    model_cache_ttl_s: int = Field(default=6 * 3600, ge=0, validation_alias="MODEL_CACHE_TTL_S")
+    model_requests_per_user_day: int = Field(default=25, ge=0, validation_alias="MODEL_REQUESTS_PER_USER_DAY")
+    model_requests_per_ip_day: int = Field(default=75, ge=0, validation_alias="MODEL_REQUESTS_PER_IP_DAY")
+
     model_config = {"env_file": ".env", "extra": "ignore", "populate_by_name": True}
 
     @model_validator(mode="after")

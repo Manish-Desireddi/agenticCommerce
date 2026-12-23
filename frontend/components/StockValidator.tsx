@@ -145,7 +145,7 @@ export const StockValidator: React.FC<StockValidatorProps> = ({
           type="button"
           className="w-full py-1.5 px-3 bg-[#141414] border border-[#DC2626] text-[#DC2626] rounded-[4px] text-[11px] font-semibold cursor-not-allowed text-center uppercase tracking-wider"
         >
-          Purchase Disabled — Stock Unverified
+          Purchase disabled: stock unverified
         </button>
       </div>
     );

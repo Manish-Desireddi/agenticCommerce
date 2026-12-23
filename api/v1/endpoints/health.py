@@ -76,7 +76,13 @@ async def _probe_openrouter(deep: bool = False) -> Dict[str, Any]:
         if not api_key:
             return {"status": "degraded", "error": "OPENROUTER_API_KEY missing", "latency_ms": 0.0}
 
-        return {"status": "healthy", "mode": "configured", "latency_ms": round((time.perf_counter() - start) * 1000.0, 2)}
+        from core.free_models import daily_limit_remaining_s
+        # The key being set says nothing about today's shared free allowance; report it so "healthy" is not misread.
+        # It stays out of the overall status: the store is up and browsing and checkout work without a model.
+        retry_s = daily_limit_remaining_s()
+        return {"status": "healthy", "mode": "configured", "daily_allowance_used_up": retry_s > 0,
+                "next_try_in_s": round(retry_s) if retry_s > 0 else 0,
+                "latency_ms": round((time.perf_counter() - start) * 1000.0, 2)}
     except Exception as e:
         return {"status": "degraded", "error": str(e), "latency_ms": round((time.perf_counter() - start) * 1000.0, 2)}
 

@@ -346,13 +346,8 @@ async def get_knowledge_graph_subgraph(query: Optional[str] = None, product_id: 
 
 @router.get("/product/{product_id}/stock", summary="Real-time Inventory Check")
 async def get_real_time_stock(product_id: str):
-    from retrieval.chroma_store import chroma_catalog_store
-    product = chroma_catalog_store.get_product_by_id(product_id)
-    if not product:
-        raise HTTPException(status_code=404, detail="Product not found")
-        
-    return {
-        "status": "success",
-        "in_stock": product.get("in_stock", False),
-        "quantity": product.get("quantity", 0)
-    }
+    """Stock the product page can show as verified: the products table (what settlement decrements) minus live
+    holds. It used to read a field the catalog cache never sets, so every product showed in stock."""
+    from services.inventory_lock import inventory_lock_manager
+    stock = await inventory_lock_manager.availability_async(product_id)
+    return {"status": "success", "in_stock": stock["available_stock"] > 0, **stock}

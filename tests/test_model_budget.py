@@ -241,3 +241,16 @@ def test_the_bound_caller_is_visible_inside_the_endpoint_through_a_real_request(
     jwt = create_access_token({"sub": "guest_http_1", "role": "shopper", "tier": "standard"})
     assert client.get("/who", headers={"Authorization": f"Bearer {jwt}"}).json() == {"bound": "guest_http_1"}
     assert client.get("/ip", headers={"x-real-ip": "198.51.100.4"}).json() == {"ip": "198.51.100.4"}
+
+
+async def test_health_reports_a_used_up_daily_allowance_without_failing_the_store(monkeypatch):
+    import core.free_models as free
+    from api.v1.endpoints.health import _probe_openrouter
+    from api.v1.endpoints import health
+    monkeypatch.setattr(health.settings, "openrouter_api_key", "sk-or-configured")
+    monkeypatch.setattr(free, "_global_cooldown_until", 0.0)
+    ok = await _probe_openrouter()
+    assert ok["status"] == "healthy" and ok["daily_allowance_used_up"] is False
+    free.mark_rate_limited("lab/alpha-70b:free", 900.0, daily_cap=True)
+    used = await _probe_openrouter()
+    assert used["status"] == "healthy" and used["daily_allowance_used_up"] is True and used["next_try_in_s"] > 0

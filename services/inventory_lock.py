@@ -342,6 +342,35 @@ class InventoryLockManager:
             product_id, quantity, holder_id, available_stock, hold_seconds, user_id
         )
 
+    async def availability_async(self, product_id: str) -> Dict[str, Any]:
+        """Stock a shopper can still buy: authoritative stock minus unexpired holds. Read-only; raises like a hold would
+        when the SKU or the stock store is unknown. A Redis outage is reported as unknown holds, not as zero."""
+        total = await self._get_stock_quantity_async(product_id)
+        reserved, active, holds_known = 0, 0, True
+        try:
+            client = await get_async_redis_client()
+            raw = await client.hgetall(f"inv_holds:{product_id}") if client else {}
+            now = time.time()
+            for value in (raw or {}).values():
+                try:
+                    entry = json.loads(value)
+                except (TypeError, ValueError):
+                    continue
+                if float(entry.get("expires_at") or 0) >= now:
+                    active += 1
+                    reserved += int(entry.get("qty") or 1)
+        except Exception as exc:
+            holds_known = False
+            log_debug_telemetry("inventory_availability_holds_unknown", {"product_id": product_id, "error": type(exc).__name__})
+        available = max(0, total - reserved)
+        return {
+            "total_stock": total,
+            "available_stock": available,
+            "active_locks": active,
+            "holds_known": holds_known,
+            "low_stock_warning": 0 < available <= 3,
+        }
+
     async def release_lock_async(
         self,
         product_id: str,

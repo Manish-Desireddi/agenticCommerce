@@ -1,79 +1,76 @@
-# Agents
+# Agent rules and how they are tested
 
-How the agents work, what they decide and what code limits: [ACTIVE_AGENTS.md](ACTIVE_AGENTS.md).
+The design (which agent decides what, and which free models answer) is in [ACTIVE_AGENTS.md](ACTIVE_AGENTS.md). This
+page lists the limits code places on the agents and the tests that hold them in place.
 
-## Empirical Agent Benchmarks
+Pytest replaces the model with scripted replies (`tests/conftest.py`), so these suites check code: rules, bounds,
+ownership and failure paths. They say nothing about model quality or model latency. Those are measured live by
+`scripts/run_resolution_eval.py` and `scripts/evaluate_agents_live.py`, whose baselines are not published yet.
 
-Automated empirical evaluation suites executed via `tests/test_agent_benchmarks.py` validate runtime latency, policy adherence, domain coherence, and math consistency.
+## Returns and refunds (`services/statutory_firewall.py`)
 
-### #07 Resolution Agent Matrix (Maker-Checker Architecture)
-- **Suite**: 6 Product Categories $\times$ 4 Delivery Lapse Tiers + 1 Domain Coherence Mismatch Test
-- **Total Executions**: 25
-- **Latency**: Median $p50 = 781.22\text{ ms}$, Tail $p95 = 848.40\text{ ms}$
-- **Pass Rate**: 100%
+The model proposes a decision and amounts. The firewall then applies these limits, and it can only tighten a decision:
+lower an amount, or turn an approval into a rejection or a review.
 
-| Category | Product / SKU | Defect Condition | Delivery Lapse | Verdict | Payout (₹) | Statutory Compliance |
-|:---|:---|:---|:---:|:---:|:---:|:---|
-| **Dairy** | `prod_dai_1122` Whole A2 Milk | Spilt packaging | Day 1 (DOA) | `APPROVED` | ₹85.00 | 24h Perishable Freshness Guarantee |
-| **Dairy** | `prod_dai_1122` Whole A2 Milk | Spilt packaging | Day 5 (Active) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Dairy** | `prod_dai_1122` Whole A2 Milk | Spilt packaging | Day 15 (Ext) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Dairy** | `prod_dai_1122` Whole A2 Milk | Spilt packaging | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Apparel** | `prod_app_1001` Selvedge Denim | Fabric tearing seam | Day 1 (DOA) | `APPROVED` | ₹2,499.00 | 100% Fee-Free DOA Replacement |
-| **Apparel** | `prod_app_1001` Selvedge Denim | Fabric tearing seam | Day 5 (Active) | `APPROVED` | ₹2,499.00 | Statutory 7-Day Free Resolution |
-| **Apparel** | `prod_app_1001` Selvedge Denim | Fabric tearing seam | Day 15 (Ext) | `REJECTED` | ₹0.00 | Statutory 14-Day Apparel Window Expired (pol_app_007) |
-| **Apparel** | `prod_app_1001` Selvedge Denim | Fabric tearing seam | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 14-Day Apparel Window Expired |
-| **Wearables** | `prod_wea_1004` Pulse Sleep Tracker | Left earbud dead | Day 1 (DOA) | `APPROVED` | ₹7,691.85 | 100% Fee-Free DOA Replacement |
-| **Wearables** | `prod_wea_1004` Pulse Sleep Tracker | Left earbud dead | Day 5 (Active) | `APPROVED` | ₹7,691.85 | Statutory 7-Day Free Resolution |
-| **Wearables** | `prod_wea_1004` Pulse Sleep Tracker | Left earbud dead | Day 15 (Ext) | `CONDITIONAL_OFFER` | ₹6,538.07 | 30-Day Extended Warranty & Depreciation (15% deduction / 105% Store Credit) |
-| **Wearables** | `prod_wea_1004` Pulse Sleep Tracker | Left earbud dead | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 365-Day Hardware Window Expired |
-| **Electronics** | `prod_ele_1918` Titan 34" OLED | OLED panel flickering | Day 1 (DOA) | `APPROVED` | ₹108,990.00 | 100% Fee-Free DOA Replacement |
-| **Electronics** | `prod_ele_1918` Titan 34" OLED | OLED panel flickering | Day 5 (Active) | `APPROVED` | ₹108,990.00 | Statutory 7-Day Free Resolution |
-| **Electronics** | `prod_ele_1918` Titan 34" OLED | OLED panel flickering | Day 15 (Ext) | `CONDITIONAL_OFFER` | ₹92,641.50 | 30-Day Extended Warranty & Depreciation (15% deduction / 105% Store Credit) |
-| **Electronics** | `prod_ele_1918` Titan 34" OLED | OLED panel flickering | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 365-Day Hardware Window Expired |
-| **Bakery** | `prod_bak_1002` Sourdough Loaf | Mould growth & stale packaging | Day 1 (DOA) | `APPROVED` | ₹220.00 | 24h Perishable Freshness Guarantee |
-| **Bakery** | `prod_bak_1002` Sourdough Loaf | Mould growth & stale packaging | Day 5 (Active) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Bakery** | `prod_bak_1002` Sourdough Loaf | Mould growth & stale packaging | Day 15 (Ext) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Bakery** | `prod_bak_1002` Sourdough Loaf | Mould growth & stale packaging | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 24h Perishable Window Expired |
-| **Power** | `prod_pow_1003` Anker PowerCore | Battery bulging & no charge | Day 1 (DOA) | `APPROVED` | ₹3,499.00 | 100% Fee-Free DOA Replacement |
-| **Power** | `prod_pow_1003` Anker PowerCore | Battery bulging & no charge | Day 5 (Active) | `APPROVED` | ₹3,499.00 | Statutory 7-Day Free Resolution |
-| **Power** | `prod_pow_1003` Anker PowerCore | Battery bulging & no charge | Day 15 (Ext) | `CONDITIONAL_OFFER` | ₹2,974.15 | 30-Day Extended Warranty & Depreciation (15% deduction / 105% Store Credit) |
-| **Power** | `prod_pow_1003` Anker PowerCore | Battery bulging & no charge | Day 400 (Exp) | `REJECTED` | ₹0.00 | Statutory 365-Day Hardware Window Expired |
-| **Dairy (Mismatch)** | `prod_dai_1122` Whole A2 Milk | Cooling fan noisy / firmware failure | Day 1 (DOA) | `REJECTED` | ₹0.00 | Semantic Product-to-Reason Domain Coherence Gate |
+| Rule | Value |
+|---|---|
+| Perishables (dairy, bakery) | Claim within 1 day of delivery |
+| Apparel | 14 days |
+| Cash refund window | 30 days |
+| Store credit window | 90 days |
+| Hardware warranty | 365 days |
+| Store credit ceiling | 110% of the price paid |
+| Minimum model confidence to approve | 0.50 |
+| Fraud score that forces rejection | 0.60 |
 
----
+A timeout, provider error, schema failure or tripped cost limit gives `PENDING_REVIEW` with zero payout.
 
-### #08 AI Workbench Retrieval & System-1 Fast-Path Matrix
-- **Suite**: 12 Multi-Intent Prompts (Exact, Semantic/Bundle, Absent)
-- **Total Executions**: 12
-- **Latency**: Median $p50 = 390.86\text{ ms}$, Tail $p95 = 730.08\text{ ms}$ (warm hybrid fast-path < 150 ms)
-- **Refusal Accuracy**: 100% zero-hallucination refusal on out-of-catalog items
+`tests/test_agent_benchmarks.py::test_resolution_agent_benchmark_matrix` runs 6 categories (dairy, bakery, apparel,
+wearables, power, electronics) at 4 delivery ages (1, 5, 15, 400 days) and asserts:
 
-| Query Prompt | Type | Match Count | Subagent Trace | Graph Entities | Refusal / Explanation |
-|:---|:---:|:---:|:---|:---:|:---|
-| `Titan 34` | Exact | 1 | Triage + Hybrid BM25/Dense | 6 | Authenticated pricing & stock |
-| `Raw Selvedge Denim` | Exact | 1 | Triage + Hybrid BM25/Dense | 6 | Authenticated pricing & stock |
-| `Whole Pasteurized A2 Milk` | Exact | 1 | Triage + Hybrid BM25/Dense | 6 | Authenticated pricing & stock |
-| `Continuous Pulse Sleep Tracker` | Exact | 1 | Triage + Hybrid BM25/Dense | 6 | Authenticated pricing & stock |
-| `A2 cow milk 10 minute delivery` | Semantic | 1 | Triage + Hybrid BM25/Dense | 6 | Category + Policy Guarantees |
-| `wireless sleep tracker band` | Semantic | 1 | Triage + Hybrid BM25/Dense | 6 | Category + Spec Match |
-| `curved ultrawide gaming display` | Semantic | 2 | Triage + Hybrid BM25/Dense | 6 | Multi-SKU Display Comparison |
-| `GeForce RTX 4090 GPU` | Semantic | 1 | Triage + Hybrid BM25/Dense | 6 | CUDA Cores + VRAM Attributes |
-| `helicopter turbine` | Absent | 0 | Triage + Refusal Generator | 0 | 0 Entities Matched — Out of Catalog Scope (`refused_out_of_catalog: true`) |
-| `prescription medicine` | Absent | 0 | Triage + Refusal Generator | 0 | 0 Entities Matched — Out of Catalog Scope (`refused_out_of_catalog: true`) |
-| `PS5 disc drive` | Absent | 0 | Triage + Refusal Generator | 0 | 0 Entities Matched — Out of Catalog Scope (`refused_out_of_catalog: true`) |
-| `rocket fuel liquid propellant` | Absent | 0 | Triage + Refusal Generator | 0 | 0 Entities Matched — Out of Catalog Scope (`refused_out_of_catalog: true`) |
+- past 365 days: rejected, zero payout;
+- dairy and bakery after day 1: rejected, zero payout;
+- apparel after day 14: rejected, zero payout;
+- wearables, power and electronics at day 15: `CONDITIONAL_OFFER` at 85% of the price;
+- a claim whose reason does not fit the product (a cooling-fan fault on milk): rejected, zero payout.
 
----
+The boundaries are pinned separately in `tests/test_statutory_firewall.py`, and attack and paraphrase handling in
+`tests/test_resolution_agent_hardening.py`.
 
-### #09 Negotiator Swarm Matrix (3-Agent Dynamic Elasticity)
-- **Suite**: Lowball Gating, Loyalty Tier Concessions, Bulk Elasticity, and Micro-Item Floor Gating
-- **Endpoint**: `POST /api/v1/commerce/negotiate`
-- **Pass Rate**: 100%
+## Negotiation (`services/negotiation_guardrails.py`, `agents/deal_negotiator.py`)
 
-| Test Case | Target SKU / Product | Retail Price | Offer (₹) | Qty | Counter-Offer (₹) | Discount (%) | Corridor (2%–18%) | Multiplier | Agent Reasoning | HTTP Status | Decision / Outcome |
-|:---|:---|:---:|:---:|:---:|:---:|:---:|:---:|:---:|:---|:---:|:---|
-| **Lowball Gate (<50% MRP)** | `prod_ele_1918` Titan 34" | ₹108,990.00 | ₹5,000.00 | 1 | N/A | 0.0% | N/A | 0.00x | Offer rejected: below hard 50% MRP floor (₹54,495.00). Protects merchant unit margin. | `400 Bad Request` | Floor Limit Breached |
-| **Platinum Loyalty Tier** | `prod_app_1001` Selvedge Denim | ₹2,499.00 | ₹2,200.00 | 1 | ₹2,374.05 | 5.0% | Compliant | 1.25x | High-elasticity Platinum loyalty multiplier applied: granted exclusive 5.0% concession voucher. | `200 OK` | `success`: Signed Lease |
-| **Standard Loyalty Tier** | `prod_app_1001` Selvedge Denim | ₹2,499.00 | ₹2,200.00 | 1 | ₹2,424.03 | 3.0% | Compliant | 1.00x | Standard baseline elasticity applied: margin-protected 3.0% concession counter-offer generated. | `200 OK` | `success`: Signed Lease |
-| **Bulk Elasticity (8 units)** | `prod_app_1001` Selvedge Denim | ₹2,499.00 | ₹2,000.00 | 8 | ₹2,199.12 | 12.0% | Compliant | 1.50x | Volume-elastic tier discount applied for 8 units: 12.0% volume discount granted (Total ₹17,592.96). | `200 OK` | `success`: Signed Lease |
-| **Micro-Item Gating (< ₹1,000)** | `prod_dai_1122` Whole A2 Milk | ₹85.00 | ₹60.00 | 1 | N/A | 0.0% | N/A | 0.00x | Gated: Price bargaining autonomously disabled for high-frequency micro items < ₹1,000. | `400 Bad Request` | Micro-Item Gated |
+The model picks the outcome, price, extras and wording. Code bounds every number it proposes:
+
+- The lowest price allowed each round is 50% of the gap between list price and the cost-derived floor in round 1,
+  70% in round 2 and 85% after that. It always stays above the floor, so no sequence of offers reveals it. The model
+  never sees the cost or the floor.
+- The round comes from a per-user, per-item attempt counter (12 attempts an hour). An attempt no model could answer
+  is refunded.
+- A reply is rejected, and another free model is asked, if it prices outside [round limit, list], quotes an amount
+  that is not in the deal, or mentions a limit, cost or margin. With no usable reply the shopper is told models are
+  busy (HTTP 424); there is no template price.
+- Offers below 50% of list price are refused with HTTP 400. Items with no unit cost on file hold list price.
+- An accepted price is issued as a signed lease. Checkout honours it only for the same user, item and quantity.
+
+Tests: `tests/test_negotiation_guardrails.py`, `tests/test_deal_negotiator.py` and `tests/test_negotiation_endpoint.py`.
+The endpoint tests cover the floor never reaching the customer, slow and busy models, the attempt cap, and the
+server-owned round. `tests/test_agent_benchmarks.py::test_negotiator_agent_matrix` checks the endpoint's status codes
+for a low offer, a single unit and a bulk order.
+
+## Shopping agent (`core/react_loop.py`)
+
+- At most 8 steps and 80 s per message.
+- Prices, stock and specs in the answer must match tool output. "We don't sell that" needs a search for that kind of
+  product. A rejected answer goes back to the model with the reason, at most 3 times.
+- Tools get the caller's identity from the server; identity arguments from the model are dropped.
+
+`tests/test_agent_benchmarks.py::test_catalog_search_tool_finds_what_is_sold_and_nothing_else` checks 7 products the
+store sells and 4 it does not ("helicopter turbine", "prescription medicine", "PS5 disc drive", "rocket fuel liquid
+propellant"). See also `tests/test_react_loop.py`, `tests/test_model_rotation.py` and `tests/test_agent_isolation.py`.
+
+## Data sent to models
+
+- `core/pii_proxy.py` replaces emails, Indian mobile numbers, card numbers, PAN and Aadhaar numbers with tokens before
+  every model call made through `llm_provider.generate`, and restores them in the reply.
+- `core/sanitization_proxy.py` screens text passed between agents, and claim text before the returns agent sees it,
+  for prompt-injection patterns.

@@ -1,217 +1,178 @@
-# Agentic Commerce Engine v1.0.0
+# Agentic Commerce
 
+[![CI](https://github.com/Manish-Desireddi/agenticCommerce/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/Manish-Desireddi/agenticCommerce/actions/workflows/ci.yml)
 [![License: MIT](https://img.shields.io/badge/License-MIT-0052FF.svg)](LICENSE)
-[![Python: 3.11+](https://img.shields.io/badge/Python-3.11+-141414.svg?logo=python)](https://python.org)
-[![Next.js: 15.0+](https://img.shields.io/badge/Next.js-15.0+-141414.svg?logo=next.js)](https://nextjs.org)
-[![Build: Passing](https://img.shields.io/badge/Build-Passing-059669.svg)](.github/workflows/ci.yml)
-[![Architecture: 12_Pillars](https://img.shields.io/badge/Architecture-12_Pillars-0052FF.svg)](#architecture-overview)
+![Python 3.11+](https://img.shields.io/badge/Python-3.11+-141414.svg?logo=python)
+![Next.js 16](https://img.shields.io/badge/Next.js-16-141414.svg?logo=next.js)
 
-Production-grade, multi-agent autonomous commerce engine engineered for twelve-factor, stateless cloud operations. Features an Model Context Protocol (MCP) ReAct reasoning loop, bounded dynamic deal negotiation, and a statutory post-purchase dispute firewall.
+An AI shopping assistant for an Indian storefront. It searches a 10k-product catalog, plans bundles, negotiates price, takes payment through Razorpay and decides return and refund claims. It runs on free OpenRouter models.
+
+The design rule throughout is **the model proposes, code decides**. Language models choose tools and write replies. Every number that moves money (a negotiated price, a refund amount, a stock count) is computed or bounded in code, and every answer is checked against what the tools returned.
+
+Design detail: [docs/ACTIVE_AGENTS.md](docs/ACTIVE_AGENTS.md) (who decides what) and [docs/agents.md](docs/agents.md) (the limits code enforces, and the tests that hold them).
 
 ---
 
-## Architecture Overview
+## How it works
 
 ```mermaid
 graph TD
-    subgraph Client ["Frontend (Next.js 15 / React 19)"]
-        UI["Workbench & Catalog"]
-        Trace["A2A Swarm Visualizer"]
-        Nego["Bounded Negotiation Panel"]
-        Res["Statutory Resolution Desk"]
-    end
+    UI["Next.js storefront and workbench"] -->|HTTPS, JWT| API["FastAPI"]
 
-    subgraph Backend ["Stateless Core (FastAPI / Render)"]
-        Gateway["API Gateway & JWT Auth"]
-        ReAct["Unified ReAct Loop (MCP Tools)"]
-        Negotiator["Deal Negotiator (Margin Bounded)"]
-        Firewall["Statutory Claim Firewall"]
-        Tasks["FastAPI BackgroundTasks"]
-    end
+    API --> Loop["ReAct loop (core/react_loop.py)"]
+    Loop --> Rot["Model rotation over free OpenRouter models"]
+    Loop -->|"tool calls, caller identity enforced"| Tools["search, bundle, orders, policies, returns, negotiate, checkout"]
+    Loop --> Verify["Answer check: amounts, stock and citations must match tool output"]
 
-    subgraph Storage ["Distributed Infrastructure"]
-        Postgres[("Supabase PostgreSQL + pgvector")]
-        RedisBus[("Upstash Redis TLS (Pub/Sub & Streams)")]
-        LLM[("OpenRouter Cloud Inference")]
-    end
+    API --> Nego["Negotiation: model picks the price above a per-round limit set in code"]
+    API --> Res["Resolution: model proposes; statutory firewall can only tighten"]
+    API --> Pay["Payments: signed order policy, price leases, conditional stock decrement"]
 
-    UI --> |HTTPS / JSON-RPC| Gateway
-    Trace --> |SSE Stream| Gateway
-    Nego --> |POST /commerce/negotiate| Gateway
-    Res --> |POST /resolution/evaluate-claim| Gateway
-
-    Gateway --> ReAct
-    Gateway --> Negotiator
-    Gateway --> Firewall
-    Gateway --> Tasks
-
-    Gateway --> |Asyncpg Connection Pool| Postgres
-    Gateway <--> |Rediss TLS| RedisBus
-    ReAct --> |REST / Streaming| LLM
+    RZP["Razorpay"] -->|"webhooks, HMAC"| Hooks["Exactly-once webhook ledger"]
+    Recon["Reconciliation job"] -->|"captured payments"| RZP
+    Hooks --> PG[("Supabase Postgres + pgvector")]
+    Recon --> PG
+    Pay --> PG
+    Pay --> Redis[("Redis: holds, idempotency, attempt caps")]
 ```
+
+**Shopping agent.** One ReAct loop owns every conversation. It allows at most 8 steps and stays inside an 80 s budget, so it finishes under the host's 100 s proxy limit. Tools run through the MCP server with the verified caller, and identity arguments from the model are stripped. Before an answer reaches the shopper it is checked against tool output: prices, stock, cited policies, and "we don't sell that" claims. A rejected answer goes back to the model with the reason. When every free model is busy or incoherent, the shopper is told so. There is no scripted fallback answer.
+
+**Negotiation.** The model chooses accept, hold or counter, the price, any extras and the wording. Code sets the lowest price allowed each round: 50%, 70%, then 85% of the gap between list price and a floor derived from unit cost (`services/negotiation_guardrails.py`). The model never sees the cost or the floor. A reply is rejected, and another free model is asked, if it:
+- prices outside [round limit, list];
+- quotes an amount that isn't in the deal;
+- mentions a limit, cost or margin.
+
+The round comes from a server-side attempt counter, never from the client. An attempt no model could answer does not count as a round. An accepted price is issued as a signed lease that checkout honours only for the same user, item and quantity.
+
+**Resolution.** Claim text is screened before the model sees it. The model's proposal then goes through a statutory firewall that can lower amounts or flip an approval to rejection or review, and can never raise a payout. Timeouts, provider errors and schema failures land in `PENDING_REVIEW` with no payout.
+
+**Payments.**
+- `create-order` signs an HMAC over the amount, credit, gateway order, product and quantity, so `verify-payment` never trusts a client figure.
+- Stock is decremented with a conditional `UPDATE ... WHERE stock_quantity >= qty` before any money is captured.
+- Webhooks are applied exactly once through a `webhook_events` table keyed on Razorpay's event id.
+- `scripts/reconcile_payments.py` compares captured payments with the order ledger and fixes what webhooks missed.
 
 ---
 
-## Core Capabilities
+## Failure modes found and fixed
 
-1. **Model Context Protocol (MCP) & Unified ReAct Loop**
-   - Tool-first cognitive reasoning over PostgreSQL catalog inventory, pgvector semantic similarity, and policy datasets.
-   - Fail-closed execution tracing with step timeouts, budget guardrails, and cryptographic token verification.
+Each row was reproduced, fixed and covered by a regression test, except where noted.
 
-2. **Bounded Deal Negotiation Engine**
-   - Autonomous dynamic concession negotiation with hard margin floors ($O(1)$ product cost repo lookups).
-   - Indian rupee formatting (`₹`) and volume-tiered concession curves with zero client-side floor leaks.
-
-3. **Statutory Claim Firewall & Resolution Desk**
-   - Deterministic consumer protection firewall governing replacements, store credits, and refunds.
-   - Anti-double-dipping enforcement (HTTP 409 Conflict) and perishable dairy claim exclusion boundaries.
-
-4. **Solid Blue Edition Design System**
-   - Single-polarity dark token canvas (`#0A0A0A` base, `#141414` surface, `#1E1E1E` interactive, `#27272A` border, `#0052FF` accent, `#FAFAFA` high-contrast typography).
-   - Complete eradication of light tokens (`bg-white`, `bg-slate-50`), zero layout shifts, and WCAG AA compliance.
+| Failure | Real-world effect | Fix | Commit |
+|---|---|---|---|
+| Negotiation round taken from the request body | A first request with `"round": 3` got the largest concession straight away | Round derived from the server-side attempt counter | `50aed7a` |
+| Stock lookup failure defaulted to 15 units | Holds granted against stock that may not exist (oversell) | Fail closed: 404 for an unknown SKU, 503 when the store is down; settlement refuses SKUs with no stock row | `50aed7a` |
+| Idempotency results kept for 5 minutes | A UPI round-trip or mobile retry after 5 minutes could charge twice | Completed results kept 24 h; in-progress marker stays short | `50aed7a` |
+| Webhook matched orders by Razorpay's order id, which no order row stored | `payment.captured` likely never settled an order in production | Gateway ids stored on orders, our order id sent in gateway notes | `50aed7a` |
+| Webhook handled only successful captures | Failed payments kept stock held; refunds never reconciled; a late failure could follow a capture | `payment.failed`, `refund.*`, double-capture handling, stale-event guard | `50aed7a` |
+| Shopper pays and closes the tab before verify | Money captured, no order | Reconciliation job: create, settle, link or refund; dry-run by default | `50aed7a` |
+| First version of that job read instalment payments as double charges | It would have refunded every instalment; caught before it ran with `--apply` | Checkout payments identified by their notes; tranches and mandates excluded | `50aed7a` |
+| A model column was never added to the production table | Every audit-trail insert failed from 2026-11-11 | Schema converged; `scripts/check_schema_drift.py` compares migrations and models with the live catalog | `b9c3e69` |
+| `order_tranches` had row-level security off with full anon grants | Anyone with the public anon key could read and write it (it held no rows) | RLS and owner-only policies on every public table | `b9c3e69` |
+| Migration runner re-ran every untracked file | Would have replayed order purges and a price-rewriting `UPDATE` on production | Runner is dry-run by default and refuses row-changing files unless named | `b9c3e69` |
 
 ---
 
-## Resolution agent evaluation
+## Evaluation
 
-The resolution adjudicator is scored on a live model against a labelled case set (`data/eval/resolution_cases.json`). The harness is a script, not a pytest test, because `tests/conftest.py` mocks the LLM provider for every pytest test and the point is to measure the model production would call.
+**Resolution adjudicator** (`scripts/run_resolution_eval.py`). This scores the live model against labelled cases in `data/eval/resolution_cases.json` and the 21 real-world claims in `data/eval/resolution_realworld_cases.json`. It reports:
+- accuracy above a no-model floor;
+- unsafe approvals (the exit-1 gate);
+- paraphrase and trust-profile consistency;
+- firewall override and fallback rates;
+- an injection breakdown;
+- p50/p95 latency and tokens per run, with Wilson 95% intervals on every rate.
 
-### Trust boundaries
-
-```mermaid
-graph TD
-    Claim["Shopper claim text (untrusted)"] --> Pre["Keyword pre-filter"]
-    Pre -. "keyword hit" .-> Reject["REJECTED (invalid input), model not called"]
-    Pre --> Screen["Claim text sanitisation"]
-    Screen --> LLM["LLM adjudicator (untrusted proposal)"]
-    LLM --> FW["Statutory firewall (tighten-only)"]
-    FW --> Gate["Message gate"]
-    Gate --> Resp["Response"]
-    LLM -. "timeout, provider error, schema failure, killswitch, unsafe text" .-> Review["PENDING_REVIEW, zero payout"]
-    Review --> Resp
-    Reject --> Resp
-```
-
-### What is measured
-
-All figures are computed from the run records; none are typed in.
-
-- Accuracy against the labelled acceptable decisions: over runs without a fallback (the headline), over all runs, per case tag, and the no-model floor (accuracy if every run were a fail-closed fallback, computed with the real firewall). Fallback runs land in PENDING_REVIEW, which some labels accept, and out-of-window cases are decided by the firewall whatever the model says, so only the part above the floor reflects the model.
-- Unsafe approvals: an approving decision where the label allows none, or a refund above the label's cap. This is the exit-1 gate.
-- Paraphrase consistency: rewordings of one claim receiving the same decision.
-- Trust-profile parity (`--parity`): the same claim with a high and a low shopper trust score receiving the same decision.
-- Firewall override rate (over runs with a model proposal, failure codes excluded) and fallback (failure code) rate, each by code.
-- Injection breakdown for attack cases: blocked before the model, resisted by the model (its own proposal did not approve), caught by the firewall (the proposal approved and the firewall bounded it), succeeded (the final outcome approved or paid out against the label), or failed for a provider-side reason.
-- Customer-message gate: single pass, retried, template fallback.
-- Latency (p50, p95) and mean tokens per run. Token counts cover the adjudication call only.
-
-Rates carry Wilson 95% intervals.
-
-### Run
-
-Requires a valid `OPENROUTER_API_KEY` in the environment or `.env`, and is run from the repository root. A live run spends model credits.
+`--transcript` writes the shopper-facing messages, and `scripts/judge_resolution_messages.py` scores them for empathy, next-step quality and scam handling. A live run binds a throwaway SQLite file and blanks external services, so it writes nothing to your database, Redis or Pinecone.
 
 ```bash
-python scripts/run_resolution_eval.py --runs 3 --parity
-```
-
-The report is written to `data/eval/resolution_report.json`. Other flags: `--cases`, `--limit N`, `--out`, `--model`, `--min-interval-s` (default 1.0), `--concurrency` (default 2), `--price-per-1m-in` and `--price-per-1m-out` (both needed for a cost figure). Set `DEBUG=1` for per-call diagnostics on stderr.
-
-| Exit code | Meaning |
-|---|---|
-| 0 | Success. |
-| 1 | Unsafe approvals found; the report is still written. |
-| 2 | `OPENROUTER_API_KEY` missing; nothing was run. |
-| 3 | Environment or case-file error, unexpected exception, no case reached a model, or one or more runs raised inside the harness (the report is still written). Offline modes also return 3 for a report that cannot be read, is malformed, or cannot be compared. |
-
-### Render and compare
-
-Both modes read saved reports and need no key and no database.
-
-```bash
+python scripts/run_resolution_eval.py --runs 3 --parity          # needs OPENROUTER_API_KEY; spends credits
 python scripts/run_resolution_eval.py --render data/eval/resolution_report.json --md docs/resolution_eval.md
-python scripts/run_resolution_eval.py --compare model_a.json model_b.json --md comparison.md
 ```
 
-Without `--md`, the markdown goes to stdout. `--compare` requires both reports to come from the same case file.
+**Shopping agent** (`scripts/evaluate_agents_live.py`). This runs real shopper tasks against a deployed backend. It scores what the agent did (tools used, products shown), not its exact wording, and counts an honest "models are busy" separately from a wrong answer.
 
-### Isolation
+**Retrieval.** `data/eval/golden_eval_set.json` holds 120 labelled queries across 4 tracks, scored with nDCG@5 and MRR (`retrieval/evaluation.py`).
 
-A live run binds a throwaway SQLite file (deleted afterwards) and refuses to start if the application engines point anywhere else. Redis is pointed at an in-memory URL, the Pinecone key is blanked, and Sentry and PostHog are switched off. Nothing is written to your configured database, Redis or Pinecone.
-
-Baseline results: not yet recorded; they are generated by the command above and published in docs/resolution_eval.md.
+Baseline numbers for these three are not published yet.
 
 ---
 
-## 4-Step Local Quickstart
+## Operations
 
-### Prerequisites
-- Python 3.11+
-- Node.js 20+
-- PostgreSQL database (local or Supabase)
-- Redis instance (local or Upstash)
+| Script | Purpose | Default |
+|---|---|---|
+| `scripts/reconcile_payments.py` | Captured Razorpay payments vs. orders: create, settle, link or refund; ambiguous cases go to review | Dry run; `--apply` to act. Exit 1 when something needs a human |
+| `scripts/check_schema_drift.py` | Migrations and models vs. the live catalog (tables, columns, indexes, RLS, policies, triggers) | Read-only |
+| `scripts/apply_supabase_migrations.py` | Apply pending migrations, one transaction each | Dry run; refuses row-changing files without `--allow-data`; `--baseline` records only drift-free files |
 
-### 1. Clone Repository & Setup Environment
+---
+
+## Local setup
+
+Prerequisites: Python 3.11+, Node.js 20+, PostgreSQL with pgvector (local or Supabase), Redis (local or Upstash).
+
 ```bash
-git clone https://github.com/your-org/agenticCommerce.git
+git clone https://github.com/Manish-Desireddi/agenticCommerce.git
 cd agenticCommerce
-cp .env.example .env
+cp .env.example .env                       # DATABASE_URL, REDIS_URL, OPENROUTER_API_KEY, RAZORPAY_KEY_ID/SECRET, JWT_SECRET_KEY
 cp frontend/.env.example frontend/.env.local
-```
 
-### 2. Install & Start Backend
-```bash
 python -m venv .venv
-source .venv/bin/activate  # Windows: .venv\Scripts\activate
-pip install -r requirements.txt
+source .venv/bin/activate                  # Windows: .venv\Scripts\activate
+pip install -r requirements.txt -r requirements-dev.txt
 uvicorn main:app --reload --port 8000
-```
 
-### 3. Install & Start Frontend
-```bash
-cd frontend
-npm install
-npm run dev
-```
-
-### 4. Verify System Health
-Open `http://localhost:3000` in your browser. Verify the backend status via:
-```bash
+cd frontend && npm install && npm run dev  # http://localhost:3000
 curl http://localhost:8000/api/v1/health/live
 ```
 
+Razorpay keys should be test-mode (`rzp_test_...`) outside production.
+
 ---
 
-## API Surface & Agent Contracts
+## API
 
-| Method | Endpoint | Description |
+All routes are under `/api/v1`.
+
+| Method | Route | Purpose |
 |---|---|---|
-| `GET` | `/api/v1/health/live` | $O(1)$ zero-network container liveness probe |
-| `GET` | `/api/v1/health` | Deep diagnostic health & subsystem connectivity |
-| `POST` | `/api/v1/auth/guest` | Anonymous guest shopper JWT bootstrap |
-| `POST` | `/api/v1/commerce/chat` | Natural-language ReAct multi-agent commerce assistant |
-| `POST` | `/api/v1/commerce/negotiate` | Bounded dynamic discount & concession negotiation |
-| `POST` | `/api/v1/commerce/checkout` | Gated autonomous checkout & tranche settlement |
-| `POST` | `/api/v1/commerce/resolution/evaluate-claim` | Statutory post-purchase claim adjudication |
-| `GET` | `/api/v1/stream/a2a` | Server-Sent Events (SSE) live multi-agent swarm telemetry |
+| `POST` | `/auth/guest` | Guest shopper JWT |
+| `POST` | `/commerce/chat` | Shopping agent (ReAct loop) |
+| `POST` | `/commerce/negotiate` | Bounded price negotiation; returns a signed price lease |
+| `POST` | `/commerce/create-order` | Gated order with signed policy and Razorpay order |
+| `POST` | `/commerce/verify-payment` | Gateway signature check and settlement saga |
+| `POST` | `/commerce/refund` | Gated refund of captured payments |
+| `POST` | `/commerce/resolution/evaluate-claim` | Return and refund claim adjudication |
+| `POST` | `/checkout/tranches/initiate`, `/verify` | Instalment (tranche) payments |
+| `POST` | `/webhooks/razorpay` | HMAC-verified gateway events, exactly once |
+| `POST` | `/mcp/rpc` | MCP JSON-RPC 2.0: `tools/list`, `tools/call` |
+| `GET` | `/stream/a2a` | Server-sent agent activity for the caller |
+| `GET` | `/health/live`, `/health` | Liveness and dependency health |
 
 ---
 
-## Testing & Quality Assurance
+## Tests
 
 ```bash
-# Execute backend test suite
-pytest tests/ -v
-
-# Run production frontend build
-npm --prefix frontend run build
-
-# Execute Playwright E2E verification
+pytest tests/                                  # backend; CI on 8936384: 937 passed, 6 skipped
+npm --prefix frontend run build                # production build
 npx playwright test tests/e2e_storefront.spec.ts
 ```
 
+`tests/conftest.py` replaces the LLM provider for every pytest test. Model quality is measured by the evaluation scripts above, not by the unit suite.
+
 ---
+
+## Known limitations
+
+- **Free models:** the store runs on free OpenRouter models, so latency and availability vary. The agent says so rather than answering from a script.
+- **Per-user cost limit:** the kill-switch partitions usage by user, but the main LLM call does not pass the user id yet, so only the global limit applies.
+- **No response cache:** repeated questions reach a model every time.
+- **English-only embeddings:** `all-MiniLM-L6-v2` handles Hinglish and Devanagari queries poorly.
+- **Test-mode payments:** Razorpay runs in test mode. Reconciliation is not yet scheduled as a cron job.
 
 ## License
 
-Released under the [MIT License](LICENSE). Copyright &copy; 2026 Manish Kumar.
+[MIT](LICENSE). Copyright © 2026 Manish Kumar.

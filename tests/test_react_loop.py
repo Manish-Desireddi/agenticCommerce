@@ -504,3 +504,19 @@ def test_the_total_of_a_set_counts_as_grounded_when_its_prices_add_up(total, ok)
     prices = [19990.0, 4499.0, 1200.0, 799.0]
     text = "Screen \u20b919,990, keyboard \u20b94,499, mouse \u20b91,200, cable \u20b9799. Total \u20b9" + total
     assert (verify_answer(text, [], [json.dumps(prices)], set(), "setup", 1) == []) is ok
+
+
+def test_a_set_shows_its_products_even_when_one_part_is_not_sold():
+    from core.react_loop import _chosen
+    recs = [
+        {"id": "m", "title": "ViewSonic VX2758A-2K-PRO 27-inch 170Hz QHD IPS Esports Gaming Monitor (Obsidian Black)", "price_inr": 21490.0},
+        {"id": "k", "title": "Keychron V1 Wired Custom Mechanical Keyboard 75% Translucent Frosted Black - Optical Linear Yellow", "price_inr": 6998.0},
+        {"id": "k2", "title": "Keychron K2 Pro Wireless Mechanical Keyboard 75% Compact Layout RGB", "price_inr": 8999.0},
+        {"id": "a", "title": "boAt Airdopes 161 with 40 Hours Playtime", "price_inr": 1099.0},
+    ]
+    answer = ("We don't sell desks or chairs. **Monitor:** ViewSonic VX2758A-2K-PRO 27\u2033 170 Hz QHD IPS \u2013 \u20b921,490, "
+              "**Keyboard:** Keychron V1 75% wired mechanical \u2013 \u20b96,998")
+    assert [r["id"] for r in _chosen(recs, [], answer)] == ["m", "k"]
+    assert [r["id"] for r in _chosen(recs, [], "We don't sell desks. The rest comes to \u20b929,587.")] == ["m", "k", "k2", "a"]
+    assert _chosen(recs, [], "No, we don't sell standing desks.") == []
+    assert [r["id"] for r in _chosen(recs, [], "boAt Airdopes 141 is \u20b91,299.")] == ["m", "k", "k2", "a"]

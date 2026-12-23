@@ -309,15 +309,20 @@ def _chosen(recs: List[Dict[str, Any]], cited: List[str], answer: str) -> List[D
     unless the answer is that the store doesn't have it: near misses would contradict it."""
     order = {pid: i for i, pid in enumerate(cited)}
     text = (answer or "").lower()
+    quoted = {round(float(a.replace(",", "")), 2) for a in _AMOUNT_RE.findall(answer or "") if a.strip(",")}
 
     def named(r: Dict[str, Any]) -> bool:
         # Answers use the short name ("boAt Airdopes 141"), titles carry the full spec after it.
         short = re.split(r" with | - |,|\(| truly | true ", str(r.get("title") or "").lower())[0].strip()
-        return len(short.split()) >= 2 and short in text
+        words = short.split()
+        if len(words) < 2:
+            return False
+        # Long names get reworded ('27-inch' becomes 27″), so brand and model next to the exact price also count.
+        return short in text or (" ".join(words[:2]) in text and round(float(r.get("price_inr") or 0.0), 2) in quoted)
 
     picked = [r for r in recs if str(r.get("id")) in order or named(r)]
     picked.sort(key=lambda r: order.get(str(r.get("id")), len(order)))
-    return (picked or ([] if _NOT_SOLD_RE.search(answer or "") else recs))[:6]
+    return (picked or ([] if _NOT_SOLD_RE.search(answer or "") and not quoted else recs))[:6]
 
 
 class UnifiedReActLoop(BaseAgent):

@@ -1,85 +1,111 @@
-"""
-scripts/apply_supabase_migrations.py
+"""Apply pending supabase/migrations/*.sql files to the database in DATABASE_URL, one transaction per file.
 
-Sequentially applies all Supabase PostgreSQL migrations in sorted version order
-using the configured DATABASE_URL with idempotent tracking and execution.
-"""
+Dry-run by default: lists what is pending. Tracking lives in public.schema_migrations(filename, applied_at),
+the table the first runner created in production.
 
-import os
+  python scripts/apply_supabase_migrations.py                    # list pending files
+  python scripts/apply_supabase_migrations.py --apply            # apply pending DDL-only files
+  python scripts/apply_supabase_migrations.py --apply --allow-data 20261112000001_purge_demo_orders.sql
+  python scripts/apply_supabase_migrations.py --baseline         # record files whose objects already exist
+  python scripts/apply_supabase_migrations.py --apply --only 20261223000001_converge_production_schema.sql
+
+A pending file that updates, deletes or inserts rows is refused unless named in --allow-data: several older
+files purge or rewrite orders and must never run again by accident. --baseline records a file as applied only when
+scripts/check_schema_drift.py finds every object it declares in the database.
+
+Exit codes: 0 done (or nothing pending); 1 a file was refused or failed; 2 DATABASE_URL missing; 3 drift blocks baseline.
+"""
+import argparse
 import sys
-from dotenv import load_dotenv
-from sqlalchemy import create_engine, text
+from pathlib import Path
 
-load_dotenv()
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-def apply_migrations():
-    db_url = os.environ.get("DATABASE_URL") or os.environ.get("SUPABASE_DATABASE_URL")
-    if not db_url:
-        print("[MIGRATION ERROR] DATABASE_URL is not set.")
-        sys.exit(1)
+from sqlalchemy import text  # noqa: E402
 
-    # Normalize driver to sync postgresql+psycopg2
-    if "postgresql+asyncpg://" in db_url:
-        db_url = db_url.replace("postgresql+asyncpg://", "postgresql+psycopg2://")
-    elif "postgres://" in db_url:
-        db_url = db_url.replace("postgres://", "postgresql+psycopg2://")
-    elif "postgresql+psycopg://" in db_url:
-        db_url = db_url.replace("postgresql+psycopg://", "postgresql+psycopg2://")
-    elif db_url.startswith("postgresql://"):
-        db_url = db_url.replace("postgresql://", "postgresql+psycopg2://")
+import check_schema_drift as drift  # noqa: E402
 
-    migrations_dir = os.path.abspath(os.path.join(os.path.dirname(__file__), "..", "supabase", "migrations"))
-    if not os.path.isdir(migrations_dir):
-        print(f"[MIGRATION ERROR] Migrations directory not found: {migrations_dir}")
-        sys.exit(1)
+TRACKING_DDL = """
+CREATE TABLE IF NOT EXISTS public.schema_migrations (
+    filename VARCHAR(255) PRIMARY KEY,
+    applied_at TIMESTAMPTZ NOT NULL DEFAULT now()
+);
+ALTER TABLE public.schema_migrations ENABLE ROW LEVEL SECURITY;
+"""
 
-    migration_files = sorted([f for f in os.listdir(migrations_dir) if f.endswith(".sql")])
-    if not migration_files:
-        print("[MIGRATION NOTICE] No migration SQL files found.")
-        return
 
-    print(f"[MIGRATION] Discovered {len(migration_files)} migration files in {migrations_dir}")
-    print("[MIGRATION] Connecting to PostgreSQL database...")
+def _applied(conn) -> set:
+    conn.execute(text(TRACKING_DDL))
+    return {r[0] for r in conn.execute(text("SELECT filename FROM public.schema_migrations"))}
+
+
+def _record(conn, filename: str) -> None:
+    conn.execute(text("INSERT INTO public.schema_migrations (filename) VALUES (:f) ON CONFLICT (filename) DO NOTHING"), {"f": filename})
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    mode = ap.add_mutually_exclusive_group()
+    mode.add_argument("--apply", action="store_true", help="apply pending files")
+    mode.add_argument("--baseline", action="store_true", help="record already-present files as applied")
+    ap.add_argument("--allow-data", nargs="*", default=[], metavar="FILE", help="pending files allowed to change rows")
+    ap.add_argument("--only", nargs="*", default=[], metavar="FILE", help="restrict to these pending files")
+    args = ap.parse_args()
+
+    files = sorted(drift.MIGRATIONS_DIR.glob("*.sql"))
+    expected = drift.parse_migrations(files)
     try:
-        engine = create_engine(db_url, connect_args={"connect_timeout": 15})
-        with engine.connect() as conn:
-            # Create schema migrations tracking table if not exists
-            conn.execute(text("""
-                CREATE TABLE IF NOT EXISTS public._schema_migrations (
-                    version VARCHAR(255) PRIMARY KEY,
-                    applied_at TIMESTAMP WITH TIME ZONE DEFAULT CURRENT_TIMESTAMP
-                );
-            """))
-            conn.commit()
+        engine = drift._engine()
+    except RuntimeError as exc:
+        print(exc, file=sys.stderr)
+        return 2
 
-            # Query already applied migrations
-            res = conn.execute(text("SELECT version FROM public._schema_migrations;"))
-            applied_versions = {row[0] for row in res.fetchall()}
+    with engine.connect() as conn:
+        with conn.begin():
+            applied = _applied(conn)
+        pending = [f for f in files if f.name not in applied and (not args.only or f.name in args.only)]
+        unknown = set(args.only) - {f.name for f in files}
+        if unknown:
+            print(f"Not in supabase/migrations: {', '.join(sorted(unknown))}", file=sys.stderr)
+            return 1
+        if not pending:
+            print("No pending migrations.")
+            return 0
 
-            for filename in migration_files:
-                if filename in applied_versions:
-                    print(f"[MIGRATION SKIP] {filename} (already tracked in _schema_migrations)")
-                    continue
+        if args.baseline:
+            with conn.begin():
+                report = drift.diff(expected, drift.read_catalog(conn))
+            blocked = [f.name for f in pending if report.get(f.name, {}).get("missing") or report.get(f.name, {}).get("still_present")]
+            with conn.begin():
+                for f in pending:
+                    if f.name not in blocked:
+                        _record(conn, f.name)
+            for f in pending:
+                print(f"{'blocked ' if f.name in blocked else 'recorded'} {f.name}")
+            return 3 if blocked else 0
 
-                filepath = os.path.join(migrations_dir, filename)
-                print(f"[MIGRATION APPLYING] {filename}...")
-                with open(filepath, "r", encoding="utf-8") as f:
-                    sql_content = f.read()
+        for f in pending:
+            data = expected.data_statements.get(f.name, [])
+            if not args.apply:
+                note = f"  (changes rows: {'; '.join(data)})" if data else ""
+                print(f"pending  {f.name}{note}")
+                continue
+            if data and f.name not in args.allow_data:
+                print(f"refused  {f.name}: changes rows ({'; '.join(data)}); pass --allow-data {f.name} to run it", file=sys.stderr)
+                return 1
+            try:
+                with conn.begin():
+                    conn.execute(text("SET LOCAL lock_timeout = '5s'"))
+                    conn.execute(text(f.read_text(encoding="utf-8")))
+                    _record(conn, f.name)
+            except Exception as exc:
+                print(f"failed   {f.name}: {type(exc).__name__}: {exc}", file=sys.stderr)
+                return 1
+            print(f"applied  {f.name}")
+        if not args.apply:
+            print("Dry run; re-run with --apply to apply, or --baseline to record files already present.")
+    return 0
 
-                try:
-                    conn.execute(text(sql_content))
-                    conn.execute(text("INSERT INTO public._schema_migrations (version) VALUES (:v);"), {"v": filename})
-                    conn.commit()
-                    print(f"[MIGRATION SUCCESS] {filename} applied.")
-                except Exception as ex:
-                    conn.rollback()
-                    print(f"[MIGRATION FAILURE] Error in {filename}: {ex}")
-                    raise ex
-
-        print("[MIGRATION] All database migrations applied successfully.")
-    except Exception as e:
-        print(f"[MIGRATION FATAL] Migration pipeline failed: {e}")
-        sys.exit(1)
 
 if __name__ == "__main__":
-    apply_migrations()
+    sys.exit(main())

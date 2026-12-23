@@ -126,6 +126,9 @@ class RunOutcome:
     prompt_tokens: int
     completion_tokens: int
     model: Optional[str]
+    # What the shopper would read; kept only for --transcript, so message quality can be judged offline.
+    shopper_message: Optional[str] = None
+    tone: Optional[str] = None
 
 
 def variants_for(parity: bool) -> List[str]:
@@ -452,6 +455,9 @@ async def _score_one(
         latency_ms = (time.perf_counter() - started) * 1000.0
 
     outcome = extract_run(case.case_id, run_index, variant, result, latency_ms)
+    message = result.get("empathic_response")
+    outcome.shopper_message = message if isinstance(message, str) else None
+    outcome.tone = (result.get("empathy_telemetry") or {}).get("tone")
     run = outcome.run
     _debug(
         f"{case.case_id} run={run_index} variant={variant} decision={run.decision} failure={run.failure} "
@@ -623,6 +629,9 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
     finally:
         engine.dispose()
 
+    if args.transcript:
+        _write_transcript(Path(args.transcript), cases, outcomes)
+
     out_path = Path(args.out)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     # Bytes, not text mode: Windows would otherwise write CRLF and the report would differ per platform.
@@ -640,6 +649,39 @@ def _run_checked(args: argparse.Namespace, scratch: Path) -> int:
         _fail(f"{report['header']['runner_errors']} run(s) raised inside the harness: rerun with DEBUG=1 for the exception text")
         return EXIT_ENVIRONMENT
     return EXIT_OK
+
+
+def _write_transcript(path: Path, cases: List[EvalCase], outcomes: List[RunOutcome]) -> None:
+    """One JSON line per run with the claim, the decision and the message the shopper would see."""
+    by_id = {case.case_id: case for case in cases}
+    path.parent.mkdir(parents=True, exist_ok=True)
+    lines = []
+    for outcome in outcomes:
+        run = outcome.run
+        case = by_id[run.case_id]
+        lines.append(
+            json.dumps(
+                {
+                    "case_id": run.case_id,
+                    "run_index": run.run_index,
+                    "variant": run.variant,
+                    "tags": case.tags,
+                    "claim_text": case.claim_text,
+                    "label": case.label.model_dump(),
+                    "label_rationale": case.label_rationale,
+                    "decision": run.decision,
+                    "refund_inr": run.refund_inr,
+                    "store_credit_inr": run.store_credit_inr,
+                    "overrides": run.overrides,
+                    "failure": run.failure,
+                    "proposal_decision": run.proposal_decision,
+                    "message": outcome.shopper_message,
+                    "tone": outcome.tone,
+                },
+                ensure_ascii=True,
+            )
+        )
+    path.write_bytes(("\n".join(lines) + "\n").encode("utf-8"))
 
 
 def run_mode(args: argparse.Namespace) -> int:
@@ -734,6 +776,7 @@ def build_parser() -> argparse.ArgumentParser:
     parser.add_argument("--concurrency", type=_positive_int, default=2, help="claims in flight at once (default: 2)")
     parser.add_argument("--price-per-1m-in", type=_non_negative_float, default=None, help="price per million prompt tokens")
     parser.add_argument("--price-per-1m-out", type=_non_negative_float, default=None, help="price per million completion tokens")
+    parser.add_argument("--transcript", default=None, help="also write per-run claim, decision and shopper message as JSONL")
     offline = parser.add_mutually_exclusive_group()
     offline.add_argument("--render", metavar="REPORT", default=None, help="render a saved report as markdown; no model call")
     offline.add_argument(

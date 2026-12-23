@@ -363,20 +363,21 @@ async def test_mcp_server_overwrites_model_supplied_identity(monkeypatch):
     assert seen["user_id"] == "u_verified" and seen["email"] == "v@example.test"
 
 
-async def test_bundle_planner_tool_is_registered_and_wired_to_the_planner(monkeypatch):
+async def test_bundle_planner_fills_the_parts_the_agent_names_without_a_model_call(monkeypatch):
+    import agents.tools as tools
     from core.mcp_server import mcp_server
-    from retrieval.knowledge_graph import knowledge_graph
 
-    async def fake(query, total_budget=None, user_id=None, custom_api_key=None):
-        return {"bundle_name": "Kit", "items": [{"id": "a", "title": "A", "price_inr": 10.0}]}
+    async def search(text, max_price_inr=None, limit=6, **_):
+        return {"items": [{"id": text, "title": text, "price_inr": 500.0, "in_stock": True, "description": ""}]}
 
-    monkeypatch.setattr(knowledge_graph, "adecompose_bundle_intent", fake)
+    monkeypatch.setattr(tools, "search_products_tool", search)
     resp = await mcp_server.handle_request(
-        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bundle_planner", "arguments": {"goal": "espresso corner kit", "budget_inr": 30000}}},
+        {"jsonrpc": "2.0", "id": 2, "method": "tools/call", "params": {"name": "bundle_planner", "arguments": {
+            "parts": [{"part": "Milk", "search": "milk", "max_price_inr": 600}, {"part": "Bread", "search": "bread"}], "budget_inr": 1500}}},
         caller_context=CLAIMS,
     )
-    body = json.loads(resp["result"]["content"][0]["text"])
-    assert body["data"]["bundle_name"] == "Kit"
+    body = json.loads(resp["result"]["content"][0]["text"])["data"]
+    assert [p["part"] for p in body["suggested_set"]] == ["Milk", "Bread"] and body["total_inr"] == 1000.0
 
 
 def _clarify(text):
@@ -468,3 +469,38 @@ async def test_specs_filled_in_from_memory_are_sent_back():
     note = json.dumps(llm.calls[2]["messages"])
     assert "UNGROUNDED_SPEC:IPX5" in note and "UNGROUNDED_SPEC:400Hz" in note
     assert res.status == "success"
+
+
+async def _kinds():
+    return ["monitor", "keyboard", "earbuds", "cable"]
+
+
+@pytest.mark.parametrize("claim", [
+    "I found a desk lamp.\n\n**Missing (no products found):**\n- Gaming desks\n- Keyboards",
+    "We don't sell keyboards.", "The Titan Monitor is in stock, but keyboards are not available.", "There are no gaming desks or keyboards here.",
+])
+async def test_a_kind_the_store_sells_is_not_called_missing_until_it_was_searched(claim):
+    llm = ScriptedLLM([_tool("search_products", query="gaming desk"), _final(claim), _tool("search_products", query="keyboard"), _final("We don't sell desks.")])
+    mcp = FakeMCP(tools=[{**RAG_TOOL, "name": "search_products"}], results={"search_products": SEARCH_RESULT})
+    res = await _loop(llm, mcp, kinds_provider=_kinds).execute(_task("gaming desk setup"))
+    assert res.status == "success" and "NOT_SEARCHED:keyboard" in llm.calls[2]["messages"][-1]["content"]
+    assert res.output["recommendations"] == [], "near misses are not shown next to a no"
+    assert "Kinds of product in stock: monitor, keyboard" in llm.calls[0]["messages"][0]["content"]
+
+
+@pytest.mark.parametrize("answer", [
+    "We don't sell standing desks. We do have monitors, keyboards and cables.",
+    "I couldn't find any orders on this account, so I can't locate your earbuds purchase.",
+    "The listing doesn't have a keyboard layout.", "It ships with no extra charge.",
+])
+def test_ordinary_answers_are_not_mistaken_for_missing_products(answer):
+    from core.react_loop import unsearched_kinds
+    assert unsearched_kinds(answer, ["monitor", "keyboard", "earbuds", "cable"], ["desk"], []) == []
+
+
+@pytest.mark.parametrize("total,ok", [("26,488", True), ("26,999", False)])
+def test_the_total_of_a_set_counts_as_grounded_when_its_prices_add_up(total, ok):
+    from core.react_loop import verify_answer
+    prices = [19990.0, 4499.0, 1200.0, 799.0]
+    text = "Screen \u20b919,990, keyboard \u20b94,499, mouse \u20b91,200, cable \u20b9799. Total \u20b9" + total
+    assert (verify_answer(text, [], [json.dumps(prices)], set(), "setup", 1) == []) is ok

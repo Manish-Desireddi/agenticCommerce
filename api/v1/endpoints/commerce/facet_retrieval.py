@@ -18,7 +18,7 @@ _NON_PRODUCT_WORDS = frozenset({
     "price", "cost", "rupees", "rupee", "inr", "buy", "order", "purchase", "show", "find", "give", "list",
 })
 _VOCAB_TTL_SECONDS = 3600.0
-_catalog_vocab: Dict[str, Any] = {"words": frozenset(), "loaded_at": 0.0}
+_catalog_vocab: Dict[str, Any] = {"words": frozenset(), "names": frozenset(), "loaded_at": 0.0}
 
 
 def _tokenize_words(text_value: str) -> List[str]:
@@ -32,15 +32,29 @@ async def _load_catalog_vocabulary(db) -> frozenset:
     now = time.monotonic()
     if _catalog_vocab["words"] and now - _catalog_vocab["loaded_at"] < _VOCAB_TTL_SECONDS:
         return _catalog_vocab["words"]
+    from retrieval.product_kinds import short_name
     words: set = set()
+    names: set = set()
     result = await db.stream(sql_text("SELECT title, category FROM public.products WHERE in_stock = true"))
     async for row in result:
         words.update(_tokenize_words(row[0]))
         words.update(_tokenize_words(row[1]))
+        names.add(short_name(row[0]))
     if words:
         _catalog_vocab["words"] = frozenset(words)
+        _catalog_vocab["names"] = frozenset(names)
         _catalog_vocab["loaded_at"] = now
     return _catalog_vocab["words"]
+
+
+async def stocked_names() -> frozenset:
+    """Names of the models in stock; empty outside PostgreSQL, where there is no live catalog to read."""
+    from database.models import AsyncSessionLocal, async_engine
+    if AsyncSessionLocal is None or getattr(getattr(async_engine, "dialect", None), "name", "") != "postgresql":
+        return frozenset()
+    async with AsyncSessionLocal() as db:
+        await _load_catalog_vocabulary(db)
+    return _catalog_vocab["names"]
 
 
 def _dedupe_variants(items: List[Dict[str, Any]], limit: int) -> List[Dict[str, Any]]:
@@ -119,7 +133,8 @@ def find_unmatched_terms(subject: str, vocabulary: frozenset) -> List[str]:
         stem = token[:-1] if token.endswith("s") else token
         if stem in vocabulary or stem + "s" in vocabulary:
             continue
-        if difflib.get_close_matches(token, vocabulary, n=1, cutoff=0.78):
+        # Short words are one letter from an unrelated one ("chair" / "chai"), so they need a closer match.
+        if difflib.get_close_matches(token, vocabulary, n=1, cutoff=0.78 if len(token) > 5 else 0.9):
             continue
         unmatched.append(token)
     return unmatched

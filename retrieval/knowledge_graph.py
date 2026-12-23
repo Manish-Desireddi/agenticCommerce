@@ -885,37 +885,6 @@ class KnowledgeGraph:
             "compatibility_summary": "All hardware protocols & electrical specifications verified" if all_compatible else "Protocol bottleneck detected"
         }
 
-    async def adecompose_bundle_intent(
-        self,
-        query: str,
-        total_budget: Optional[float] = None,
-        user_id: Optional[str] = None,
-        custom_api_key: Optional[str] = None,
-    ) -> Optional[Dict[str, Any]]:
-        """LLM-planned multi-slot bundle: slot decomposition -> vector retrieval -> compatibility verification.
-
-        Slots, search terms and budget ratios come from the planner (no hardcoded bundle dictionaries);
-        `validate_bundle_compatibility` below is the hard 4-hop rule check. Returns None when no
-        verified, in-budget, compatible bundle exists.
-        """
-        from retrieval.bundle_planner import get_bundle_planner
-
-        self._ensure_initialized()
-        budget = total_budget
-        if budget is None:
-            try:
-                from retrieval.chroma_store import extract_price_ceiling
-                budget = extract_price_ceiling(query)
-            except Exception as exc:
-                log_debug_telemetry("bundle_budget_extract_failed", {"error": type(exc).__name__})
-        return await get_bundle_planner().build(
-            query=query,
-            budget=budget,
-            graph=self,
-            user_id=user_id,
-            custom_api_key=custom_api_key,
-        )
-
     async def process_pdf_document(self, pdf_path: str) -> Dict[str, Any]:
         """Extracts and ingests text from PDF/manual into the dynamic GraphRAG graph."""
         try:

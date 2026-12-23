@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field, ValidationError, model_validator
 from agents.base import AgentExecutionResult, AgentTask, BaseAgent
 from core.model_rotation import AgentUnavailable, UnusableReply, ask_model, first_json_object, strip_reasoning
 from core.telemetry import ExecutionTimer, log_debug_telemetry
+from retrieval.product_kinds import kinds_in, kinds_in_stock
 
 MAX_STEPS = 8
 LLM_TIMEOUT_S = 25.0       # one model attempt; free models answer in 3-15s
@@ -30,6 +31,7 @@ RAW_MEMORY_WINDOW = 6
 OBSERVATION_CHARS = 5000
 HISTORY_TURNS = 4
 
+_SEARCH_TOOLS = frozenset({"search_products", "bundle_planner"})
 _IDENTITY_KEYS = frozenset({
     "user_id", "customer_id", "sub", "email", "customer_email", "phone", "customer_phone",
     "claims", "authenticated_claims", "caller_context",
@@ -40,6 +42,10 @@ _NUMBER_RE = re.compile(r"\d[\d,]*(?:\.\d+)?")
 _NOT_SOLD_RE = re.compile(
     r"\b(?:don['’]?t|do not|doesn['’]?t|does not) (?:carry|sell|stock|have)\b|\bno (?:matching )?(?:products?|items?|matches)\b"
     r"|\b(?:couldn['’]?t|could not|didn['’]?t|did not) find\b", re.IGNORECASE)
+_MISSING_RE = re.compile(r"\bmissing\b|\bunavailable\b|\bnot (?:available|sold|stocked|in (?:our|the|this) (?:catalog|store|range))\b|\bnot found\b", re.IGNORECASE)
+_NO_KIND_RE = re.compile(r"\bno (?:[\w-]+,? (?:or |and )?){1,4}", re.IGNORECASE)
+_NOT_PRODUCT_TALK_RE = re.compile(r"\b(?:orders?|purchases?|returns?|refunds?|deliver\w*|listing|mention\w*)\b", re.IGNORECASE)
+_BULLET_RE = re.compile(r"\s*(?:[-*\u2022]|\d+[.)])\s")
 # Figures shoppers buy on. Models know the brands and will fill gaps from memory ("typically IPX5").
 _SPEC_RE = re.compile(r"\bIP[X\d]\d\b|\b\d+(?:\.\d+)?\s?(?:mAh|Hz|hours?|hrs?|watts?|W|inch(?:es)?|GB|TB)\b", re.IGNORECASE)
 _STOCK_CLAIM_RE = re.compile(r"\b(?:in stock|out of stock|units? (?:left|available)|only \d+ left|sold out)\b", re.IGNORECASE)
@@ -51,7 +57,9 @@ _CORE_PROMPT = (
     "- Work out the real need first. 'Music while I sweat at the gym' means sweat-resistant earbuds; 'gift for mum, no gadgets' "
     "means food or clothing. Search with short product words, not the shopper's sentence.\n"
     "- If a search finds nothing useful, search again with other words or a wider budget before saying it isn't sold.\n"
-    "- For a setup, kit or outfit, plan the parts and find each one within the total budget.\n"
+    "- For a setup, kit or outfit, decide the parts yourself from what this store stocks and call bundle_planner once. Leave "
+    "out parts it doesn't stock (a desk, a chair) and say so in one line; still offer the rest as a set with its total.\n"
+    "- Never say a kind of product is missing or not sold unless you searched for that kind.\n"
     "- For comparisons and follow-ups such as 'the cheaper one', use the product ids in the conversation.\n"
     "- Look up orders, policies, prices and stock with tools every time. Policies differ by category.\n"
     "- State a spec such as water resistance, battery life or power only if a tool returned it for that product; otherwise "
@@ -212,6 +220,40 @@ def _collect_ids(node: Any, into: set) -> None:
             _collect_ids(v, into)
 
 
+def _claims_of_absence(answer: str) -> List[str]:
+    """The parts of an answer that say something isn't sold, with the bullet list such a line may introduce."""
+    out: List[str] = []
+    lines = (answer or "").splitlines()
+    for i, line in enumerate(lines):
+        for part in re.split(r"(?<=[.!?;])\s+|,? (?:but|however|though|although)\b", line):
+            if _NOT_PRODUCT_TALK_RE.search(part):
+                continue
+            if _NOT_SOLD_RE.search(part) or _MISSING_RE.search(part):
+                out.append(part)
+                if part.rstrip(" *_").endswith(":"):
+                    for item in lines[i + 1:]:
+                        if item.strip() and not _BULLET_RE.match(item):
+                            break
+                        out.append(item)
+            else:
+                out.extend(_NO_KIND_RE.findall(part))
+    return out
+
+
+def unsearched_kinds(answer: str, kinds: List[str], searched: List[str], evidence_texts: List[str]) -> List[str]:
+    """Kinds the store has in stock that the answer calls unavailable although nobody looked for them."""
+    denied = kinds_in(" \n ".join(_claims_of_absence(answer)), kinds)
+    return [k for k in denied if not kinds_in(" \n ".join(searched + evidence_texts), [k])] if denied else []
+
+
+def _adds_up(amount: float, parts: List[float]) -> bool:
+    """Is this the total of some of the other prices in the answer? A set of four has a total no tool may have returned."""
+    sums = {0.0}
+    for p in parts[:12]:
+        sums |= {round(s + p, 2) for s in sums}
+    return round(amount, 2) in sums
+
+
 def verify_answer(
     answer: str,
     citations: List[Citation],
@@ -241,7 +283,8 @@ def verify_answer(
                 for b in small[i + 1:]:
                     pairs.add(round(a + b, 2))
                     pairs.add(round(abs(a - b), 2))
-            if any(round(a, 2) not in allowed and round(a, 2) not in pairs for a in amounts):
+            grounded = [a for a in amounts if round(a, 2) in allowed]
+            if any(round(a, 2) not in allowed and round(a, 2) not in pairs and not _adds_up(a, grounded) for a in amounts):
                 codes.append("UNGROUNDED_AMOUNT")
     if _STOCK_CLAIM_RE.search(answer or "") and "stock" not in " ".join(evidence_texts).lower():
         codes.append("UNGROUNDED_STOCK_CLAIM")
@@ -262,7 +305,8 @@ def _why_stuck(trace: List[Dict[str, Any]], model: str) -> List[Dict[str, Any]]:
 
 
 def _chosen(recs: List[Dict[str, Any]], cited: List[str], answer: str) -> List[Dict[str, Any]]:
-    """Products the agent actually put forward (cited or named), in its order; everything it found when it named none."""
+    """Products the agent actually put forward (cited or named), in its order; everything it found when it named none,
+    unless the answer is that the store doesn't have it: near misses would contradict it."""
     order = {pid: i for i, pid in enumerate(cited)}
     text = (answer or "").lower()
 
@@ -273,7 +317,7 @@ def _chosen(recs: List[Dict[str, Any]], cited: List[str], answer: str) -> List[D
 
     picked = [r for r in recs if str(r.get("id")) in order or named(r)]
     picked.sort(key=lambda r: order.get(str(r.get("id")), len(order)))
-    return (picked or recs)[:6]
+    return (picked or ([] if _NOT_SOLD_RE.search(answer or "") else recs))[:6]
 
 
 class UnifiedReActLoop(BaseAgent):
@@ -284,6 +328,7 @@ class UnifiedReActLoop(BaseAgent):
         checkpoints: Any = None,
         killswitch: Any = None,
         profile_provider: Optional[Callable[[str, str], Awaitable[str]]] = None,
+        kinds_provider: Optional[Callable[[], Awaitable[List[str]]]] = None,
         max_steps: int = MAX_STEPS,
         llm_timeout_s: float = LLM_TIMEOUT_S,
         total_budget_s: float = TOTAL_BUDGET_S,
@@ -294,6 +339,7 @@ class UnifiedReActLoop(BaseAgent):
         self._checkpoints = checkpoints
         self._killswitch = killswitch
         self._profile_provider = profile_provider
+        self._kinds_provider = kinds_provider or kinds_in_stock
         self.max_steps = max_steps
         self.llm_timeout_s = llm_timeout_s
         self.total_budget_s = total_budget_s
@@ -408,6 +454,8 @@ class UnifiedReActLoop(BaseAgent):
             log_debug_telemetry("react_profile_context_skipped", {"error": type(exc).__name__})
             profile_context = ""
 
+        kinds = await self._kinds_provider()
+
         # Memory is restored only from the server-side checkpoint store, never from caller-supplied parameters
         # (those would be replayed to the model as trusted assistant turns).
         memory: List[Dict[str, Any]] = []
@@ -434,6 +482,7 @@ class UnifiedReActLoop(BaseAgent):
             _CORE_PROMPT
             + "\n\n"
             + (profile_context or "")
+            + (f"\n\nKinds of product in stock: {', '.join(kinds)}. Accessories and variations exist too, so search when unsure." if kinds else "")
             + "\n\nAvailable MCP tools (call only these, with arguments matching inputSchema):\n"
             + json.dumps([{"name": t["name"], "description": t["description"], "inputSchema": t["inputSchema"]} for t in tools], ensure_ascii=False)
             + "\n\nRules: respond with JSON {thought, action, action_input, final_answer, clarification_needed, citations[{span, source_id}]}. "
@@ -452,6 +501,7 @@ class UnifiedReActLoop(BaseAgent):
         seen_ids: set = set()
         evidence_texts: List[str] = []
         evidence_ids: set = set()
+        searched: List[str] = []
         tool_nodes: List[str] = []
         tool_results: Dict[str, Any] = {}
         steps_log: List[Dict[str, Any]] = []
@@ -462,7 +512,6 @@ class UnifiedReActLoop(BaseAgent):
         llm_calls = 0
         rejections = 0
         iteration = resumed
-        working_model: Optional[str] = None
         deadline = start + self.total_budget_s
         model_profile = ""
         status = "failed"
@@ -476,6 +525,7 @@ class UnifiedReActLoop(BaseAgent):
             # every grounded answer (NO_TOOL_EVIDENCE) and burn its rejection budget.
             evidence_texts = [str(t) for t in (resumed_state.get("evidence_texts") or [])]
             evidence_ids = set(str(i) for i in (resumed_state.get("evidence_ids") or []))
+            searched = [str(t) for t in (resumed_state.get("searched") or [])]
             tool_calls = int(resumed_state.get("tool_calls") or 0)
             recs = [r for r in (resumed_state.get("recs") or []) if isinstance(r, dict)]
             seen_ids = {str(r.get("id")) for r in recs}
@@ -503,10 +553,9 @@ class UnifiedReActLoop(BaseAgent):
                 raise AgentUnavailable("LLM_TIMEOUT")
             reply = await ask_model(
                 messages, parse_decision, llm=self._provider(), budget_s=remaining, attempt_timeout_s=self.llm_timeout_s,
-                max_tokens=MAX_TOKENS, custom_api_key=params.get("openrouter_api_key"), prefer=working_model,
+                max_tokens=MAX_TOKENS, custom_api_key=params.get("openrouter_api_key"),
             )
             decision: ReActDecision = reply.value
-            working_model = reply.model_id
             llm_calls += 1
             model_profile = reply.model_profile
             raw = json.dumps(decision.model_dump(), ensure_ascii=False)
@@ -514,6 +563,7 @@ class UnifiedReActLoop(BaseAgent):
             # ── final answer ────────────────────────────────────────────
             if decision.final_answer.strip():
                 codes = verify_answer(decision.final_answer, decision.citations, evidence_texts, evidence_ids, instruction, tool_calls)
+                codes += [f"NOT_SEARCHED:{k}" for k in unsearched_kinds(decision.final_answer, kinds, searched, evidence_texts)]
                 if not codes and decision.clarification_needed:
                     clarification = True
                     explanation = decision.final_answer.strip()
@@ -522,7 +572,7 @@ class UnifiedReActLoop(BaseAgent):
                     break
                 if codes:
                     rejections += 1
-                    note = f"Self-check rejected your final answer ({', '.join(codes)}). Use only prices, stock and specs the tools returned. If a spec is unknown, say it is not listed. Answer again."
+                    note = f"Self-check rejected your final answer ({', '.join(codes)}). Use only prices, stock and specs the tools returned. If a spec is unknown, say it is not listed. NOT_SEARCHED means the store may well sell it: search for it first. Answer again."
                     react_trace.append({"step": iteration, "thought": decision.thought, "action": "VERIFICATION_REJECTED", "observation_summary": note[:200], "status": "failed", "error_code": ",".join(codes)})
                     memory.append({"agent_action_str": raw[:1500], "observation": note})
                     if rejections >= MAX_VERIFICATION_REJECTIONS:
@@ -568,6 +618,8 @@ class UnifiedReActLoop(BaseAgent):
             latency_ms = round((time.perf_counter() - t0) * 1000.0, 1)
             tool_calls += 1
             tool_nodes.append(tool_name)
+            if tool_name in _SEARCH_TOOLS and outcome["ok"]:
+                searched.append(json.dumps(args, default=str))
 
             if outcome["ok"]:
                 data = outcome["data"]
@@ -592,7 +644,7 @@ class UnifiedReActLoop(BaseAgent):
             try:
                 await self._store().save(task.task_id, user_id, iteration, {
                     "step": iteration, "memory": memory, "react_trace": react_trace, "status": "in_progress",
-                    "evidence_texts": evidence_texts, "evidence_ids": sorted(evidence_ids), "tool_calls": tool_calls,
+                    "evidence_texts": evidence_texts, "searched": searched, "evidence_ids": sorted(evidence_ids), "tool_calls": tool_calls,
                     "recs": recs, "checkout": checkout_data, "gating_status": gating_status, "tool_nodes": tool_nodes,
                 })
             except Exception as exc:

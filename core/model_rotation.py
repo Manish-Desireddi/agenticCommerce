@@ -11,6 +11,7 @@ import asyncio
 import json
 import re
 import time
+from contextvars import ContextVar
 from dataclasses import dataclass, field
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
@@ -33,6 +34,10 @@ MIN_ATTEMPT_S = 1.0
 MAX_BUSY_WAIT_S = 12.0
 MIN_AFTER_WAIT_S = 6.0
 MAX_SLOW_FAILURES = 4   # models that took time and failed; an instant "busy" refusal costs nothing, so those are not counted
+
+# The model that last answered in this request. An agent called as a tool starts with it instead of rediscovering, at
+# 15-25s a miss, which free models are up right now.
+_answering_model: ContextVar[Optional[str]] = ContextVar("answering_model", default=None)
 
 _THINK_RE = re.compile(r"<think(?:ing)?>.*?</think(?:ing)?>", re.DOTALL | re.IGNORECASE)
 
@@ -130,7 +135,7 @@ def _unwrap(exc: BaseException) -> BaseException:
         return exc
 
 
-async def _candidates(prefer: Optional[str], own_key: bool) -> Tuple[List[str], bool]:
+async def _candidates(own_key: bool) -> Tuple[List[str], bool]:
     if not own_key and daily_limit_remaining_s() > 0:
         raise AgentUnavailable("DAILY_LIMIT", daily_limit_remaining_s())
     await get_free_models()  # cached for 10 minutes; keeps the last good list when OpenRouter is unreachable
@@ -138,6 +143,7 @@ async def _candidates(prefer: Optional[str], own_key: bool) -> Tuple[List[str], 
     if picked:
         return [picked], True
     ranked = ranked_models()
+    prefer = _answering_model.get()
     if prefer and prefer in ranked:
         ranked.remove(prefer)
         ranked.insert(0, prefer)
@@ -158,7 +164,7 @@ async def ask_model(messages: List[Dict[str, str]], parse: Callable[[str], Any],
     except AgentUnavailable as exc:
         left = budget_s - (time.perf_counter() - start)
         wait = exc.retry_after_s
-        if exc.error_code != "MODEL_RATE_LIMITED" or not wait or wait > MAX_BUSY_WAIT_S or left < wait + MIN_AFTER_WAIT_S:
+        if exc.error_code != "MODEL_RATE_LIMITED" or wait is None or wait > MAX_BUSY_WAIT_S or left < wait + MIN_AFTER_WAIT_S:
             raise
         await asyncio.sleep(wait + 0.2)
         return await _ask_once(messages, parse, budget_s=left - wait - 0.2, **options)
@@ -175,14 +181,14 @@ async def _ask_once(
     temperature: float = 0.0,
     custom_api_key: Optional[str] = None,
     expects_json: bool = True,
-    prefer: Optional[str] = None,
 ) -> ModelReply:
     start = time.perf_counter()
     deadline = start + budget_s
-    models, picked = await _candidates(prefer, bool(custom_api_key))
+    models, picked = await _candidates(bool(custom_api_key))
     attempts: List[Dict[str, Any]] = []
     last: BaseException = RuntimeError("no attempt")
     slow_failures = 0
+    free_at: Dict[str, float] = {}
 
     for model_id in models:
         conversation = list(messages)
@@ -215,7 +221,9 @@ async def _ask_once(
                 log_debug_telemetry("model_attempt_failed", {**attempts[-1], "detail": str(exc)[:160]})
                 if isinstance(exc, FreeModelRateLimited) and exc.daily_cap:
                     raise AgentUnavailable("DAILY_LIMIT", exc.retry_after_s, picked, attempts) from exc
-                if not isinstance(exc, FreeModelRateLimited):
+                if isinstance(exc, FreeModelRateLimited):
+                    free_at[model_id] = time.perf_counter() + max(exc.retry_after_s or 0.0, cooldown_remaining_s(model_id))
+                else:
                     record_failure(model_id)
                 if isinstance(exc, UnusableReply) and try_no == 0:
                     conversation = list(messages) + [
@@ -227,6 +235,7 @@ async def _ask_once(
                     continue
                 break
             record_latency(model_id, (time.perf_counter() - t0) * 1000.0)
+            _answering_model.set(model_id)
             return ModelReply(
                 value=value, model_id=model_id, model_profile=str(getattr(resp, "model_profile", "") or model_id),
                 latency_ms=(time.perf_counter() - start) * 1000.0,
@@ -239,8 +248,9 @@ async def _ask_once(
     # When busy models outnumber broken ones, waiting is what helps, so that is the reason worth giving.
     busy = [a for a in attempts if a["failure"] == "MODEL_RATE_LIMITED"]
     code = "MODEL_RATE_LIMITED" if len(busy) * 2 > len(attempts) else _failure_code(last)
-    retry = min((cooldown_remaining_s(a["model"]) for a in busy), default=None) if code == "MODEL_RATE_LIMITED" else None
-    raise AgentUnavailable(code, retry or getattr(last, "retry_after_s", None), picked, attempts) from last
+    # Can be 0: the first busy model may free up while the others are being tried.
+    retry = max(0.0, min(free_at.values()) - time.perf_counter()) if code == "MODEL_RATE_LIMITED" else None
+    raise AgentUnavailable(code, retry, picked, attempts) from last
 
 
 __all__ = ["AgentUnavailable", "ModelReply", "ROUTER_MODEL_ID", "UnusableReply", "ask_model", "first_json_object", "strip_reasoning"]

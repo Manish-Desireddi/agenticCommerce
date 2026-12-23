@@ -23,7 +23,7 @@ const AGENTS = [
   { id: 'assistant', name: 'Shopping Agent', role: 'Works out what you need and decides which tools to use', color: 'text-amber-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShoppingBag },
   { id: 'negotiate_price', name: 'Price Negotiator', role: 'Decides whether to accept, hold or counter your offer', color: 'text-rose-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Scale },
   { id: 'check_return', name: 'Returns Agent', role: 'Weighs a return and proposes a fair outcome', color: 'text-emerald-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: ShieldCheck },
-  { id: 'bundle_planner', name: 'Set Planner', role: 'Splits a goal into parts that work together', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
+  { id: 'bundle_planner', name: 'Set Planner', role: 'Finds every part of a setup within the budget', color: 'text-blue-400', bg: 'bg-[#1E1E1E]', border: 'border-[#27272A]', icon: Network },
 ];
 
 export default function AgentTracePage() {

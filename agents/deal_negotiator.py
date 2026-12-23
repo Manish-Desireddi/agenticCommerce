@@ -28,8 +28,8 @@ from services.negotiation_guardrails import (
     round_limit,
 )
 
-CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_MODEL_TIMEOUT_S", "15"))
-TOTAL_BUDGET_S = float(os.environ.get("NEGOTIATION_BUDGET_S", "35"))
+CALL_TIMEOUT_S = float(os.environ.get("NEGOTIATION_MODEL_TIMEOUT_S", "22"))
+TOTAL_BUDGET_S = float(os.environ.get("NEGOTIATION_BUDGET_S", "45"))
 MAX_TOKENS = 1200
 MAX_ROUNDS = 5
 
@@ -49,7 +49,7 @@ _SYSTEM_PROMPT = (
     "- Don't open at your lowest price without a reason. Concede for volume, loyalty, high stock, or a good argument; hold "
     "firmer for weak offers. Later rounds should move closer to a deal.\n"
     "- If price_is_fixed_because is present, keep unit_price_inr at list_price_inr, explain why and suggest another way to save.\n"
-    "- offers: up to 3 extras you think suit this buyer. VOLUME_STEP_UP (more units, lower unit price, within stock), "
+    "- offers: up to 3 extras you think suit this buyer. VOLUME_STEP_UP (more units, unit price at least 1% lower, within stock), "
     "TRANCHE_SPLIT (2-3 interest-free parts, total up to 40000), ALTERNATIVE_SKU (alt_product_id from alternatives, within "
     "their offer). Use an empty list when nothing fits.\n"
     "- customer_message: 1-3 sentences, 20-450 characters, plain text, answering what the buyer actually said. Quote only "

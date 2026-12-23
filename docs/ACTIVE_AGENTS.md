@@ -7,17 +7,16 @@ work to three other agents. Code sets limits and checks facts; it does not write
 shopper -> /commerce/chat -> Shopping agent (core/react_loop.py)
                                |-- search_products, get_products, goes_well_with
                                |-- my_orders, search_policies, prepare_checkout
-                               |-- bundle_planner  -> Set planner   (retrieval/bundle_planner.py)
+                               |-- bundle_planner (finds the parts the agent names, retrieval/bundle_planner.py)
                                |-- negotiate_price -> Negotiator    (agents/deal_negotiator.py)
                                `-- check_return    -> Returns agent (agents/empathy_resolution_agent.py)
 ```
 
 | Agent | The model decides | Code enforces |
 |---|---|---|
-| Shopping agent | Which tools, in what order, when to stop, what to recommend | Prices, stock and specs must come from a tool result; "we don't sell that" needs a search; 8 steps, 80s |
+| Shopping agent | Which tools, in what order, when to stop, what to recommend, which parts make up a set | Prices, stock and specs must come from a tool result; "we don't sell that" needs a search for that kind of product; a set stays within its budget; 8 steps, 80s |
 | Negotiator | Accept, hold or counter; the price; extras; wording | A lowest price per round (50 / 70 / 85% of the gap to the cost floor). The model never sees cost or floor |
 | Returns agent | Outcome, remedy, amounts, wording | Windows: perishables 24h, apparel 14 days, refunds 30, store credit 90, warranty 365. Amount caps, fraud flags |
-| Set planner | How to split a goal, budget shares, which items fit | Stock, slot budgets, compatibility rules |
 
 The Agent Activity page and `/architecture/message-bus` show the caller's own steps, taken from saved runs.
 
@@ -25,7 +24,8 @@ The Agent Activity page and `/architecture/message-bus` show the caller's own st
 
 Every agent asks through `ask_model`. It ranks the free models OpenRouter lists by recent failures, size and speed, and
 moves to the next one when a model is busy, slow or gives something unusable. An unusable reply is sent back once with
-the reason. A visitor's own pick is retried but never swapped.
+the reason. A visitor's own pick is retried but never swapped. The negotiator and the returns agent
+start with whichever model last answered in the same request.
 
 If nothing works, `AgentUnavailable` becomes HTTP 424 with a message for the shopper. There is no scripted answer, no
 template price and no invented review. The one text kept from code: when a claim is rejected by a time limit and no model

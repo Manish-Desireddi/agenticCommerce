@@ -104,53 +104,7 @@ async def test_negotiator_dynamic_reservation_pricing(seed_product_costs):
 
 
 @pytest.mark.asyncio
-async def test_discovery_bundle_decomposition_and_4hop_compatibility(monkeypatch):
-    """Planner-driven decomposition of a setup query (no hardcoded bundle) + 4-hop rule validation."""
-    import json
-    import retrieval.bundle_planner as bp
-
-    class _Resp:
-        def __init__(self, content):
-            self.content = content
-
-    class _LLM:
-        def __init__(self):
-            self.queue = [
-                json.dumps({"is_bundle": True, "bundle_name": "Podcast Desk Kit", "slots": [
-                    {"slot": "Microphone", "search_query": "usb xlr podcast microphone", "budget_ratio": 0.5},
-                    {"slot": "Boom Arm", "search_query": "microphone boom arm", "budget_ratio": 0.25},
-                    {"slot": "Headphones", "search_query": "studio monitor headphones", "budget_ratio": 0.25},
-                ]}),
-                json.dumps({"selections": {"Microphone": "m1", "Boom Arm": "b1", "Headphones": "h1"}, "compatible": True, "issues": []}),
-            ]
-
-        async def generate(self, messages, **kwargs):
-            return _Resp(self.queue.pop(0))
-
-    class _Switch:
-        def get_active_tier(self, user_id=None):
-            from core.cost_killswitch import DegradationTier
-            return DegradationTier.TIER_0_NORMAL
-
-    stock = {
-        "usb xlr podcast microphone": [{"id": "m1", "title": "Studio Mic", "price_inr": 20000.0, "category": "Audio", "in_stock": True}],
-        "microphone boom arm": [{"id": "b1", "title": "Boom Arm", "price_inr": 5000.0, "category": "Audio", "in_stock": True}],
-        "studio monitor headphones": [{"id": "h1", "title": "Monitor Headphones", "price_inr": 9000.0, "category": "Audio", "in_stock": True}],
-    }
-
-    async def retrieve(query, top_k, max_price_inr):
-        return [dict(i) for i in stock.get(query, [])]
-
-    monkeypatch.setattr(bp, "_default", bp.BundlePlanner(llm=_LLM(), killswitch=_Switch(), retriever=retrieve))
-    bundle = await knowledge_graph.adecompose_bundle_intent("podcasting desk setup under ₹45,000")
-    assert bundle is not None
-    assert bundle["bundle_name"] == "Podcast Desk Kit"
-    assert len(bundle["items"]) >= 3
-    assert bundle["bundle_total_inr"] <= 45000.0
-    assert bundle["bundle_savings_inr"] == 0.0
-    assert bundle["compatibility"]["all_compatible"] is True
-
-    # Test compatibility validation on 140W GaN charger + standard 60W cable
+async def test_4hop_compatibility_flags_an_underrated_cable():
     compat_warning = knowledge_graph.validate_bundle_compatibility([
         {"id": "prod_pow_12439", "title": "Anker 140W GaN Fast Wall Charger", "category": "Power"},
         {"id": "cable_generic", "title": "Generic 60W USB-C Cable", "category": "Accessories"}

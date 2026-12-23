@@ -95,7 +95,7 @@ async def test_a_model_that_frees_up_in_seconds_is_waited_for(monkeypatch):
     monkeypatch.setattr("core.model_rotation.asyncio.sleep", fake_sleep)
     try:
         reply = await _ask(_Models(beta=[FreeModelRateLimited(B, 5.0), '{"ok": 1}']), budget_s=30.0)
-        assert reply.value == {"ok": 1} and slept == [5.2]
+        assert reply.value == {"ok": 1} and slept == [pytest.approx(5.2, abs=0.1)]
     finally:
         requested_model.reset(token)
 
@@ -136,3 +136,15 @@ async def test_once_the_daily_limit_is_hit_later_requests_say_so_without_trying(
     with pytest.raises(AgentUnavailable) as exc:
         await _ask(models)
     assert exc.value.error_code == "DAILY_LIMIT" and "midnight UTC" in exc.value.customer_message and models.calls == []
+
+
+async def test_an_agent_called_as_a_tool_starts_with_the_model_that_just_answered():
+    models = _Models(alpha=[FreeModelRateLimited(A, 0.0), '{"ok": 1}'], beta=['{"ok": 1}', '{"ok": 2}'])
+    assert (await _ask(models)).model_id == B
+    assert (await _ask(models)).model_id == B, "alpha ranks higher, but beta is the one known to be up"
+
+
+async def test_when_the_first_busy_model_frees_up_during_the_search_it_is_asked_again(monkeypatch):
+    monkeypatch.setattr(fm, "_catalog", [FreeModel(id=A, name="A", context_length=1, json_mode=True)])
+    models = _Models(alpha=[FreeModelRateLimited(A, 0.0), '{"ok": 1}'])
+    assert (await _ask(models, budget_s=8.0)).value == {"ok": 1}

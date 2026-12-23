@@ -160,6 +160,8 @@ async def search_products_tool(query: str = "", max_price_inr: Any = None, min_p
         unknown = facets.get("out_of_catalog_terms") or []
         result["note"] = (f"No product mentions {', '.join(unknown)}. Try the product type itself." if unknown
                           else "Nothing matched. Try other words or a different budget.")
+        if unknown:
+            result["unknown_words"] = unknown
         if facets.get("lowest_exact_price"):
             result["cheapest_match_inr"] = facets["lowest_exact_price"]
     return result
@@ -195,18 +197,18 @@ async def goes_well_with_tool(product_id: str = "", **_):
     return {"for": str(product_id), "items": [_product_view(p) for p in found if p.get("is_cross_sell")]}
 
 
-async def plan_bundle_tool(goal: str = "", budget_inr: Any = None, **kwargs):
+async def plan_bundle_tool(parts: Any = None, budget_inr: Any = None, **_):
+    from retrieval.bundle_planner import plan_set, read_parts
     from retrieval.knowledge_graph import knowledge_graph
-    bundle = await knowledge_graph.adecompose_bundle_intent(
-        str(goal), _number(budget_inr), user_id=_user_id(kwargs),
-        custom_api_key=await _own_key(kwargs),
-    )
-    return bundle or {"items": [], "note": "No compatible set fits this goal and budget. Search the parts one by one instead."}
+    wanted = read_parts(parts, _number)
 
+    async def search(text: str, cap: Optional[float]) -> Dict[str, Any]:
+        found = await search_products_tool(text, max_price_inr=cap, limit=MAX_RESULTS)
+        for item in found["items"]:
+            item["description"] = item["description"][:80]
+        return found
 
-async def _own_key(kwargs: Dict[str, Any]) -> Optional[str]:
-    from api.v1.endpoints.resolution import aget_user_openrouter_api_key
-    return await aget_user_openrouter_api_key(_identity(kwargs))
+    return await plan_set(wanted, _number(budget_inr), search=search, check=knowledge_graph.validate_bundle_compatibility)
 
 
 def _order_view(o: Any) -> Dict[str, Any]:
@@ -332,8 +334,9 @@ for _name, _about, _func, _schema, _required in (
      get_products_tool, _params(product_ids={"type": "array", "items": {"type": "string"}}), ["product_ids"]),
     ("goes_well_with", "Items that pair well with a product (accessories, same-brand pieces).",
      goes_well_with_tool, _params(product_id="string"), ["product_id"]),
-    ("bundle_planner", "Plan a compatible multi-item set for a goal within a total budget.",
-     plan_bundle_tool, _params(goal="string", budget_inr=_num), ["goal"]),
+    ("bundle_planner", "Find every part of a setup, kit or outfit in one call, within a total budget. You name 2 to 6 parts, each with a "
+     "short search phrase and its share of the budget. Returns a suggested set with its total, other options and missing parts.",
+     plan_bundle_tool, _params(budget_inr=_num, parts={"type": "array", "items": _params(part="string", search="string", max_price_inr=_num)}), ["parts"]),
     ("my_orders", "This shopper's own orders, newest first, or one order by id: payment, delivery and return status.",
      my_orders_tool, _params(order_id="string"), []),
     ("search_policies", "Store rules on returns, refunds, exchanges, warranty and damage. Pass the product category; rules differ.",

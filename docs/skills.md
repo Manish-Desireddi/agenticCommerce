@@ -21,8 +21,8 @@ Tools are called through the platform's MCP server. Respond with JSON containing
 - **Parameters**: `product_id` (string, required).
 
 ### 3. `bundle_planner`
-- **Description**: Plans a compatible multi-item bundle for a setup goal within an optional budget.
-- **Parameters**: `query` (string, required), `budget_inr` (number, optional).
+- **Description**: Finds every part of a setup in one call within an optional budget. The agent names the parts.
+- **Parameters**: `parts` (list of `part`, `search`, `max_price_inr`; required), `budget_inr` (number, optional).
 
 ### 4. `fraud_gating`
 - **Description**: Evaluates a transaction against fraud velocity and policy limits. Use before purchase.

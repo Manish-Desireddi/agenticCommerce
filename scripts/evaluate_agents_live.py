@@ -46,14 +46,18 @@ TASKS = [
     Task("gym", "I sweat a lot at the gym, what do I need for music? Under 2000", lambda r: r.titles("buds|airdopes|earphone|neckband") and r.within(2000)),
     Task("gift", "gift for my vegetarian mother who hates gadgets, budget 500", lambda r: r.within(500) and not r.titles("buds|watch|charger|power bank|keyboard")),
     Task("milk", "what is the return policy for milk", lambda r: "search_policies" in r.tools and bool(re.search(r"24.?hour|one day|1 day", r.say, re.I))),
-    Task("setup", "build me a gaming desk setup under 60000", lambda r: len({p.get("id") for p in r.products}) >= 2),
+    Task("setup", "build me a gaming desk setup under 60000", lambda r: _complete_setup(r)),
     Task("compare", "which of those two is cheaper?", lambda r: "get_products" in r.tools and "1,299" in r.say, _SEEN),
     Task("negotiate", "I want 20 units of boAt Airdopes 141, will you do 1100 each?", lambda r: bool((r.out.get("negotiation_mount") or {}).get("agreed_price_inr"))),
     Task("orders", "where is my last order?", lambda r: "my_orders" in r.tools and not r.out.get("order_telemetry")),
     Task("refund", "my earbuds are broken and I want a refund", lambda r: "my_orders" in r.tools and "refund has been issued" not in r.say.lower()),
     Task("buy", "buy the cheapest noise smartwatch for me", lambda r: bool(r.out.get("checkout_preview")) or "prepare_checkout" in r.tools),
-    Task("absent", "do you sell standing desks?", lambda r: "search_products" in r.tools and bool(re.search(r"(don.?t|do not|no|couldn.?t|not)\b", r.say, re.I))),
+    Task("absent", "do you sell standing desks?", lambda r: "search_products" in r.tools and bool(re.search(r"(don.?t|do not|no|couldn.?t|not)\b", r.say, re.I)) and not r.products),
 ]
+
+
+def _complete_setup(r: Result) -> bool:
+    return len({p.get("id") for p in r.products}) >= 2 and r.titles("monitor|display|odyssey") and r.titles("keyboard|mouse")
 
 
 def run(task: Task, base: str, model: Optional[str]) -> Dict[str, Any]:
@@ -75,8 +79,9 @@ def run(task: Task, base: str, model: Optional[str]) -> Dict[str, Any]:
         return {"task": task.name, "status": "ERROR", "s": took, "detail": f"{res.status_code} {str(body)[:200]}"}
     out = body["output"]
     r = Result([s["tool_invoked"] for s in out.get("subagents_spawned") or []], out.get("agent_explanation") or "", out.get("recommendations") or [], out)
+    broke = [t.get("observation_summary", "")[:160] or t["error_code"] for t in out.get("react_trace") or [] if t.get("error_code")]
     return {"task": task.name, "status": "PASS" if task.passed(r) else "FAIL", "s": took,
-            "detail": f"{out.get('model_profile')} tools={r.tools} products={[(p.get('title') or '')[:28] for p in r.products[:4]]}\n      {r.say[:320]!r}"}
+            "detail": f"{out.get('model_profile')} tools={r.tools} products={[(p.get('title') or '')[:28] for p in r.products[:4]]}\n      {r.say[:320]!r}" + "".join(f"\n      failed step: {b}" for b in broke)}
 
 
 def main() -> int:

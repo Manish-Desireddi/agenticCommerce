@@ -69,3 +69,7 @@ Thumbs.db
 
 # Test Results
 test-results/
+
+# Local repo-packing tool output and config
+repomix-*.xml
+.repomixignore

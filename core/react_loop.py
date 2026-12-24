@@ -21,7 +21,7 @@ from agents.base import AgentExecutionResult, AgentTask, BaseAgent
 from core import model_budget
 from core.model_rotation import AgentUnavailable, UnusableReply, ask_model, first_json_object, strip_reasoning
 from core.telemetry import ExecutionTimer, log_debug_telemetry
-from retrieval.product_kinds import kinds_in, kinds_in_stock
+from retrieval.product_kinds import kinds_in, kinds_in_stock, short_name
 
 MAX_STEPS = 8
 LLM_TIMEOUT_S = 25.0       # one model attempt; free models answer in 3-15s
@@ -301,6 +301,34 @@ def verify_answer(
     if tool_calls == 0 and _NOT_SOLD_RE.search(answer or ""):
         codes.append("NOT_SEARCHED")
     return codes
+
+
+_PRODUCT_ID = r"[`*\"']*\bprod_\w+\b[`*\"']*"
+_ID_LABEL = r"(?:(?:product\s+)?ids?\s*[:#]?\s*)?"
+_BRACKETED_IDS_RE = re.compile(rf"\s*[(\[]\s*{_ID_LABEL}{_PRODUCT_ID}(?:\s*(?:,|/|&|and)\s*{_PRODUCT_ID})*\s*[)\]]", re.IGNORECASE)
+_ID_FIRST_IN_BRACKET_RE = re.compile(rf"([(\[])\s*{_ID_LABEL}{_PRODUCT_ID}\s*[,;:|]\s*", re.IGNORECASE)
+_ID_LAST_IN_BRACKET_RE = re.compile(rf"\s*[,;|]\s*{_ID_LABEL}{_PRODUCT_ID}(?=\s*[)\]])", re.IGNORECASE)
+_LABELLED_ID_RE = re.compile(rf"\s*[,;|\u2013\u2014-]?\s*\b(?:product\s+)?id\s*[:#]?\s*`?\bprod_\w+\b`?", re.IGNORECASE)
+_BARE_ID_RE = re.compile(r"[ \t]*`?\b(prod_\w+)\b`?", re.IGNORECASE)
+
+
+def without_product_ids(text: str, recs: List[Dict[str, Any]]) -> str:
+    """Shopper-facing text with catalog ids taken out. The prompt forbids them, but free models quote them anyway."""
+    if "prod_" not in (text or "").lower():
+        return text
+    for pattern, kept in ((_BRACKETED_IDS_RE, ""), (_ID_FIRST_IN_BRACKET_RE, r"\1"), (_ID_LAST_IN_BRACKET_RE, ""), (_LABELLED_ID_RE, "")):
+        text = pattern.sub(kept, text)
+    names = {str(r.get("id")).lower(): short_name(str(r.get("title") or "")) for r in recs}
+
+    def name_it(m: "re.Match[str]") -> str:
+        name = names.get(m.group(1).lower(), "")
+        line_so_far = m.string[:m.start()].rsplit("\n", 1)[-1].lower()
+        if name and " ".join(name.lower().split()[:2]) in line_so_far:
+            return ""  # the product is already named on this line
+        lead = m.group(0)[:len(m.group(0)) - len(m.group(0).lstrip(" \t"))]
+        return lead + (name or "this product")
+
+    return _BARE_ID_RE.sub(name_it, text).strip()
 
 
 def _why_stuck(trace: List[Dict[str, Any]], model: str) -> List[Dict[str, Any]]:
@@ -671,7 +699,8 @@ class UnifiedReActLoop(BaseAgent):
             if trace_code:
                 entry["error_code"] = trace_code
             react_trace.append(entry)
-            steps_log.append({"tool": tool_name, "ok": outcome["ok"], "latency_ms": latency_ms, "why": decision.thought[:200]})
+            why = without_product_ids(decision.thought, recs)[:200]
+            steps_log.append({"tool": tool_name, "ok": outcome["ok"], "latency_ms": latency_ms, "why": why})
             memory.append({"agent_action_str": raw[:1500], "observation": obs_text})
             # Lists are copied because the loop keeps appending to them while the save is in flight.
             self._save_checkpoint(task.task_id, user_id, iteration, {
@@ -684,8 +713,12 @@ class UnifiedReActLoop(BaseAgent):
                 "event": "tool_execution_end", "task_id": task.task_id, "tool": tool_name, "status": trace_status, "latency_ms": latency_ms,
                 # Shape the Agent Activity page lists: who called what, why, and how it went.
                 "id": f"{task.task_id}_{iteration}", "from": "assistant", "to": tool_name, "method": tool_name,
-                "params": {"why": decision.thought[:200], "took_ms": latency_ms}, "timestamp": time.time(),
+                "params": {"why": why, "took_ms": latency_ms}, "timestamp": time.time(),
             })
+
+        # After the evidence check and before display: ids are needed to verify and pick products, never to read.
+        chosen = _chosen(recs, citations_out, explanation)
+        explanation = without_product_ids(explanation, recs)
 
         latency_total = round((time.perf_counter() - start) * 1000.0, 2)
         nodes = [{"id": "intent_root", "label": "User Intent", "nodeType": "agent"}]
@@ -700,7 +733,7 @@ class UnifiedReActLoop(BaseAgent):
             "query": task.instruction,
             "routing_strategy": "Unified MCP ReAct Loop",
             "react_trace": react_trace,
-            "recommendations": _chosen(recs, citations_out, explanation),
+            "recommendations": chosen,
             "agent_explanation": explanation,
             "checkout": checkout_data,
             "gating_status": gating_status,

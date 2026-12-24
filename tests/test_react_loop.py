@@ -576,3 +576,34 @@ async def test_saving_a_checkpoint_does_not_hold_up_the_next_model_call():
     assert res.status == "success" and asked_at == [0]
     await asyncio.sleep(0.4)
     assert [s["step"] for s in store.saved] == [1] and len(store.saved[0]["state"]["memory"]) == 1
+
+
+BRIO = {"id": "prod_ele_14837", "title": "Logitech Brio 4K Ultra HD Pro Webcam with RightLight 3 HDR (Graphite)", "price_inr": 18995.0}
+
+
+@pytest.mark.parametrize("raw, shown", [
+    ("\u2022 Logitech Brio 4K \u2014 \u20b918,995 (prod_ele_14837): 4K resolution", "\u2022 Logitech Brio 4K \u2014 \u20b918,995: 4K resolution"),
+    ("Try the Brio [ID: prod_ele_14837].", "Try the Brio."),
+    ("Try the Brio (`prod_ele_14837`, \u20b918,995).", "Try the Brio (\u20b918,995)."),
+    ("Try the Brio (\u20b918,995, prod_ele_14837).", "Try the Brio (\u20b918,995)."),
+    ("Both fit (prod_ele_14837, prod_ele_14853).", "Both fit."),
+    ("Logitech Brio 4K, product ID: prod_ele_14837", "Logitech Brio 4K"),
+    ("**Logitech Brio 4K, ID prod_ele_14837** is in stock.", "**Logitech Brio 4K** is in stock."),
+    ("**Logitech Brio 4K** prod_ele_14837 is in stock.", "**Logitech Brio 4K** is in stock."),
+    ("prod_ele_14837 is the sharper one.", "Logitech Brio 4K Ultra HD Pro Webcam is the sharper one."),
+    ("I'd skip prod_ele_99999.", "I'd skip this product."),
+    ("Your order order_live_99214 (2 items) ships today.\n\n- One\n- Two", "Your order order_live_99214 (2 items) ships today.\n\n- One\n- Two"),
+])
+def test_product_ids_are_removed_from_shopper_text(raw, shown):
+    from core.react_loop import without_product_ids
+    assert without_product_ids(raw, [BRIO]) == shown
+
+
+async def test_answers_and_step_notes_reach_the_shopper_without_product_ids():
+    found = {"data": {"items": [BRIO]}, "metadata": {}, "error_state": {"has_error": False}}
+    search = json.dumps({"thought": "Compare with prod_ele_14837", "action": "rag_search", "action_input": {"query": "webcam"}})
+    answer = _final("The Logitech Brio 4K (prod_ele_14837) is \u20b918,995.", [{"span": "Brio", "source_id": "prod_ele_14837"}])
+    res = await _loop(ScriptedLLM([search, answer]), mcp=FakeMCP(results={"rag_search": found})).execute(_task("Suggest a webcam"))
+    assert res.output["agent_explanation"] == "The Logitech Brio 4K is \u20b918,995."
+    assert "prod_" not in res.output["agent_steps"][0]["why"]
+    assert [r["id"] for r in res.output["recommendations"]] == ["prod_ele_14837"], "the product card still needs its id"

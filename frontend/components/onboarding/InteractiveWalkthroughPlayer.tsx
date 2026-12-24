@@ -59,7 +59,7 @@ const STAGES: WalkthroughStage[] = [
     ctaLabel: 'Try Live Bargaining',
     typedText: 'Startup team bulk order: 10 units @ ₹2,100/unit target budget',
     buttonLabel: 'Submit Offer (₹21,000)',
-    resultTitle: 'Counter-offer: ₹2,150 per unit (14% off for bulk and loyalty)',
+    resultTitle: 'Example counter-offer: ₹2,150 per unit (14% off for 10 units)',
     resultSubtitle: 'Also offered: buy more for a better rate, pay in 3 parts, or pick an item within budget',
     metrics: [
       { label: 'List price (10 units)', value: '₹24,990.00' },
@@ -411,7 +411,7 @@ export const InteractiveWalkthroughPlayer: React.FC = () => {
         {/* Simulated Input & Click Target */}
         <div className="space-y-2.5">
           <div className="flex items-center justify-between text-xs text-[#71717A]">
-            <span className="font-mono uppercase">{current.badge} SIMULATION</span>
+            <span className="font-mono uppercase">{current.badge} REPLAY, EXAMPLE NUMBERS</span>
             <span className="font-mono text-[11px] text-[#0052FF]">
               {phase === 'typing'
                 ? 'Step 1 of 3: typing the request...'

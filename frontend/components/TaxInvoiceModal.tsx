@@ -366,7 +366,7 @@ export const TaxInvoiceModal: React.FC<TaxInvoiceModalProps> = ({
               <div className="pt-4 border-t border-[#27272A] flex items-center justify-between text-[10px] text-[#A1A1AA] font-mono">
                 <div className="flex items-center gap-1.5 text-emerald-400">
                   <ShieldCheck className="w-4 h-4" />
-                  <span>Digitally signed and cryptographically verified under Indian GST Rules.</span>
+                  <span>Demo invoice from Razorpay test mode; not a registered GST e-invoice.</span>
                 </div>
                 <span className="text-[#536684]">Settlement</span>
               </div>

@@ -14,6 +14,7 @@ export interface FreeModel {
 interface FreeModelsResponse {
   default_id: string;
   models: FreeModel[];
+  daily_allowance_used_up?: boolean;
 }
 
 const CHANGE_EVENT = 'agentic-model-change';
@@ -31,6 +32,7 @@ export function useFreeModels() {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
+  const [allowanceUsedUp, setAllowanceUsedUp] = useState(false);
 
   const load = useCallback(async () => {
     try {
@@ -39,6 +41,7 @@ export function useFreeModels() {
       const data: FreeModelsResponse = await res.json();
       setModels(data.models);
       setDefaultId(data.default_id);
+      setAllowanceUsedUp(Boolean(data.daily_allowance_used_up));
       setFailed(false);
       // A stored pick that OpenRouter no longer lists would only produce errors; fall back to the default.
       const stored = readStoredModel();
@@ -75,5 +78,5 @@ export function useFreeModels() {
 
   const activeId = selectedId ?? defaultId;
   const active = models.find((m) => m.id === activeId);
-  return { models, selectedId, activeId, activeName: active?.name ?? null, select, reload: load, loading, failed };
+  return { models, selectedId, activeId, activeName: active?.name ?? null, select, reload: load, loading, failed, allowanceUsedUp };
 }

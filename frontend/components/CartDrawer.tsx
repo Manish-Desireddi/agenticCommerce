@@ -307,13 +307,11 @@ export const CartDrawer: React.FC<CartDrawerProps> = ({
                       </div>
                     ) : taxData ? (
                       <>
+                        {/* Prices include GST, so it is shown as part of the subtotal. The 2% gateway fee is charged to
+                            the store, not the shopper, and is not shown here. */}
                         <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                          <span>GST ({taxData.gst_rate_percent}%):</span>
+                          <span>Includes GST ({taxData.gst_rate_percent}%):</span>
                           <span className="tabular-nums">₹{formatINR(taxData.total_tax_inr)}</span>
-                        </div>
-                        <div className="flex justify-between text-[11px] text-[#A1A1AA]">
-                          <span>Payment fee (2%):</span>
-                          <span className="tabular-nums">₹{formatINR(taxData.agentic_commerce_fee_inr)}</span>
                         </div>
                       </>
                     ) : (

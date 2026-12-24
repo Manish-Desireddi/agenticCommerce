@@ -140,11 +140,13 @@ async def list_free_models(
     caller: AuthenticatedIdentity = Depends(get_verified_caller_or_shopper)
 ) -> Dict[str, Any]:
     """Live free-tier catalog plus per-model cooldowns. Selection is per request (X-Model-Id), never global."""
-    from core.free_models import catalog_snapshot, default_model_id, get_free_models
+    from core.free_models import catalog_snapshot, daily_limit_remaining_s, default_model_id, get_free_models
     await get_free_models()
+    # The account-wide daily cap parks every model at once; say so instead of showing each as "busy".
     return {
         'default_id': default_model_id(),
         'models': catalog_snapshot(),
+        'daily_allowance_used_up': daily_limit_remaining_s() > 0,
         'limits': 'Free models share a small request quota; a busy model recovers within a minute.',
     }
 

@@ -184,7 +184,7 @@ export default function SettingsPage() {
                             <span className="text-[10px] font-semibold text-[#DBEAFE] bg-[#0035A8] px-2 py-0.5 rounded">Recommended</span>
                           )}
                           {busy && (
-                            <span className="text-[10px] font-semibold text-[#FDE68A] bg-[#78350F] px-2 py-0.5 rounded">Busy, about {Math.ceil(model.busy_for_s)}s</span>
+                            <span className="text-[10px] font-semibold text-[#FDE68A] bg-[#78350F] px-2 py-0.5 rounded">Busy, about {model.busy_for_s >= 90 ? `${Math.ceil(model.busy_for_s / 60)} min` : `${Math.ceil(model.busy_for_s)}s`}</span>
                           )}
                           {contextK > 0 && (
                             <span className="text-[10px] text-[#A1A1AA] bg-[#0A0A0A] border border-[#27272A] px-2 py-0.5 rounded">

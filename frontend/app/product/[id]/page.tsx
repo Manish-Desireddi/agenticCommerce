@@ -141,6 +141,16 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
                 <h1 className="text-2xl sm:text-3xl font-extrabold text-blade-text-primary tracking-tight mb-3">
                   {product.title}
                 </h1>
+                {/* On a phone the purchase panel stacks below the long details card; keep price and buying in the first screen. */}
+                <div className="lg:hidden flex items-center justify-between gap-3 mb-3 p-3 rounded-lg bg-[#1E1E1E] border border-[#27272A]">
+                  <span className="text-2xl font-black text-blade-text-primary font-mono tabular-nums">₹{formatINR(price)}</span>
+                  <a
+                    href="#purchase"
+                    className="min-h-[44px] inline-flex items-center px-4 rounded-md bg-[#0052FF] text-white text-sm font-semibold focus:outline-none focus-visible:ring-2 focus-visible:ring-[#FAFAFA]"
+                  >
+                    Buy or negotiate
+                  </a>
+                </div>
                 <p className="text-sm text-blade-text-muted leading-relaxed">
                   {product.description}
                 </p>
@@ -207,7 +217,7 @@ export default async function ProductDetailPage({ params, searchParams }: PagePr
           </div>
 
           {/* Right Column: Pricing, Live Stock & Purchase / Mandate Actions (5 Cols) */}
-          <div className="lg:col-span-5 space-y-6">
+          <div id="purchase" className="lg:col-span-5 space-y-6 scroll-mt-20">
             <div className="bg-[#141414] border border-[#27272A] rounded-xl p-5 sm:p-6 space-y-6">
               <div className="space-y-1">
                 <span className="text-xs text-blade-text-muted block font-mono">Merchant price</span>

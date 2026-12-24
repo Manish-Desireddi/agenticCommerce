@@ -99,7 +99,7 @@ export const OnboardingFlow: React.FC = () => {
                 <Cpu className="w-3.5 h-3.5 text-blade-primary-accent" /> Search by meaning and keywords
               </span>
               <span className="flex items-center gap-1.5 bg-[#1E1E1E] px-3 py-1.5 rounded-md border border-[#27272A]">
-                <ShieldCheck className="w-3.5 h-3.5 text-blade-primary-accent" /> Real backend, no fakes
+                <ShieldCheck className="w-3.5 h-3.5 text-blade-primary-accent" /> Live backend behind every button
               </span>
             </div>
           </motion.div>
@@ -114,10 +114,10 @@ export const OnboardingFlow: React.FC = () => {
               <Sliders className="w-3 h-3" /> 4 steps to try
             </span>
             <h2 className="text-2xl sm:text-4xl font-bold text-[#FAFAFA]">
-              How it <span className="text-blade-primary-accent">Workflows</span>
+              How it works, <span className="text-blade-primary-accent">step by step</span>
             </h2>
             <p className="text-[#A1A1AA] max-w-2xl mx-auto text-sm leading-relaxed">
-              Each stage runs against the live backend. Pick a scenario below to send a real request.
+              A replay with example numbers. Each step's button opens the real feature, which answers live.
             </p>
           </div>
 

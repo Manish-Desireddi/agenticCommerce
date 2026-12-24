@@ -247,7 +247,11 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     }
   }, [restored, turns, feedCards, hasSearched]);
 
+  // The ledger is shown only in the debug drawer; loading it on every visit cost a 4s request nobody saw.
+  const auditShownRef = useRef(false);
+
   const fetchAuditData = useCallback(async () => {
+    auditShownRef.current = true;
     try {
       const res = await authFetch('/commerce/audit-trail');
       if (res.ok) {
@@ -259,20 +263,21 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
     }
   }, []);
 
+  const refreshAuditIfShown = useCallback(() => {
+    if (auditShownRef.current) fetchAuditData();
+  }, [fetchAuditData]);
+
   useEffect(() => {
     if (typeof window !== 'undefined') {
-      if (window.location.pathname === '/' || window.location.pathname === '/merchant') {
-        fetchAuditData();
-      }
       const handleAuditUpdated = () => {
-        fetchAuditData();
+        refreshAuditIfShown();
       };
       window.addEventListener('agentic:audit_updated', handleAuditUpdated);
       return () => {
         window.removeEventListener('agentic:audit_updated', handleAuditUpdated);
       };
     }
-  }, [fetchAuditData]);
+  }, [refreshAuditIfShown]);
 
   const executeQuery = useCallback(
     async (query: string, action: 'assist' | 'checkout' = 'assist') => {
@@ -458,7 +463,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         });
 
         setFeedCards((prev) => [...prev, ...cards]);
-        fetchAuditData();
+        refreshAuditIfShown();
 
         if (typeof window !== 'undefined') {
           window.dispatchEvent(
@@ -515,7 +520,7 @@ export function useWorkbenchQuery({ onSubagentsUpdate }: UseWorkbenchQueryProps)
         }
       }
     },
-    [sessionId, fetchAuditData, onSubagentsUpdate, triggerSecurityModal, isLoading, turns]
+    [sessionId, refreshAuditIfShown, onSubagentsUpdate, triggerSecurityModal, isLoading, turns]
   );
 
   useEffect(() => {

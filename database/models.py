@@ -409,11 +409,23 @@ if use_ssl and "sqlite" not in sync_db_url:
 
 if "sqlite" in sync_db_url:
     engine = create_engine(sync_db_url, pool_pre_ping=True)
-else:
+elif os.environ.get("DB_USE_NULLPOOL") == "1":
     engine = create_engine(
         sync_db_url,
         poolclass=NullPool,
         pool_pre_ping=True,
+        connect_args=sync_connect_args
+    )
+else:
+    # NullPool opened a fresh TLS + Supavisor connection for every sync query (catalog lookups, gating), about
+    # 1-1.5s each from the backend's region. Kept small: with the async pool (3 + 5) it stays under the free
+    # tier's 15 pooled connections per database.
+    engine = create_engine(
+        sync_db_url,
+        pool_size=2,
+        max_overflow=2,
+        pool_pre_ping=True,
+        pool_recycle=900,
         connect_args=sync_connect_args
     )
 

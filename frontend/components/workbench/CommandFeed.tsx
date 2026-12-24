@@ -225,6 +225,9 @@ interface CommandFeedProps {
 
 const AUTH_FAILURE = /authentication required|not authenticated|session (has )?expired|invalid token|unauthori[sz]ed/i;
 const isAuthFailure = (message?: string) => AUTH_FAILURE.test(message || '');
+// The store's shared free AI allowance (or this visitor's share of it) is used up: retrying cannot help until the
+// reset, but the visitor's own free key works straight away.
+const isAllowanceUsedUp = (message?: string) => /free AI allowance/i.test(message || '');
 
 // Raw backend text (stack traces, SQL, provider codes) never reaches the shopper.
 const friendlyError = (message?: string): string => {
@@ -647,8 +650,13 @@ export const CommandFeed: React.FC<CommandFeedProps> = ({
                       <ErrorState
                         title={isAuthFailure(turn.synthesis) ? 'Please sign in again' : "The assistant couldn't answer"}
                         message={friendlyError(turn.synthesis)}
-                        onRetry={isAuthFailure(turn.synthesis) ? undefined : () => onSearch(turn.userQuery, 'assist')}
+                        onRetry={isAuthFailure(turn.synthesis) || isAllowanceUsedUp(turn.synthesis) ? undefined : () => onSearch(turn.userQuery, 'assist')}
                       />
+                      {isAllowanceUsedUp(turn.synthesis) && (
+                        <Link href="/settings#ai-model" className="inline-flex items-center min-h-[44px] px-4 rounded-[5px] bg-[#0052FF] text-white text-xs font-bold">
+                          Add your own free key
+                        </Link>
+                      )}
                       {isAuthFailure(turn.synthesis) && (
                         <Link href="/login" className="inline-flex px-3 py-1.5 rounded-[5px] bg-[#0052FF] text-white text-xs font-bold">
                           Sign in

@@ -102,6 +102,12 @@ function AICommerceWorkbench() {
     clearCart,
   } = useWorkbenchContext();
 
+
+  // The ledger is only rendered in debug mode, so it is only fetched then.
+  useEffect(() => {
+    if (isDebugMode) fetchAuditData();
+  }, [isDebugMode, fetchAuditData]);
+
   const cartCount = cartItems.reduce((sum, item) => sum + item.quantity, 0);
 
   // Auto-launch query from scenario launchers / search params (e.g. /?q=... or /?query=...)

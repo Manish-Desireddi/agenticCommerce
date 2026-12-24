@@ -53,8 +53,9 @@ const AppShellGlobalModals: React.FC = () => {
 
   return (
     <>
+      {/* Bottom-left: the cart drawer opens on the right, and top-right toasts covered its header. */}
       <Toaster
-        position="top-right"
+        position="bottom-left"
         closeButton
         theme="dark"
         toastOptions={{

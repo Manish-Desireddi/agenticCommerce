@@ -257,15 +257,20 @@ export const ConfigProvider: React.FC<{ children: React.ReactNode }> = ({ childr
     }
   }, [setSingleLimitInr, setDailyCapInr]);
 
+  // Once per page load. These calls used to share an effect keyed on the signed-in role, so they all ran a
+  // second time when sign-in resolved (about 3s of duplicate requests on every page).
   useEffect(() => {
     fetchConfig();
     fetchCatalogCount();
     // Architecture telemetry is fetched by the docs page when it is opened, not on every page load.
     checkBackendHealth();
+  }, [fetchConfig, fetchCatalogCount, checkBackendHealth]);
+
+  useEffect(() => {
     if (user?.role === 'merchant_admin') {
       fetchModels();
     }
-  }, [fetchConfig, fetchCatalogCount, fetchArchitectureTelemetry, checkBackendHealth, fetchModels, user?.role]);
+  }, [fetchModels, user?.role]);
 
   // Network condition listener
   useEffect(() => {

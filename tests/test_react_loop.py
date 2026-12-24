@@ -535,3 +535,44 @@ def test_a_set_shows_its_products_even_when_one_part_is_not_sold():
     assert [r["id"] for r in _chosen(recs, [], "We don't sell desks. The rest comes to \u20b929,587.")] == ["m", "k", "k2", "a"]
     assert _chosen(recs, [], "No, we don't sell standing desks.") == []
     assert [r["id"] for r in _chosen(recs, [], "boAt Airdopes 141 is \u20b91,299.")] == ["m", "k", "k2", "a"]
+
+
+async def test_lookups_before_the_first_model_call_run_together():
+    started, all_started = [], asyncio.Event()
+
+    async def lookup(name, value):
+        started.append(name)
+        if len(started) == 3:
+            all_started.set()
+        await asyncio.wait_for(all_started.wait(), 2.0)  # one-at-a-time lookups would never get past this
+        return value
+
+    class _Store(FakeCheckpoints):
+        async def load(self, task_id):
+            return await lookup("checkpoint", None)
+
+    llm = ScriptedLLM([_final("Hello! What are you looking for?")])
+    loop = _loop(llm, checkpoints=_Store(), profile_provider=lambda uid, q: lookup("profile", "likes oat milk"),
+                 kinds_provider=lambda: lookup("kinds", ["earbuds"]))
+    await loop.execute(_task("hi"))
+    prompt = llm.calls[0]["messages"][0]["content"]
+    assert "likes oat milk" in prompt and "earbuds" in prompt
+
+
+async def test_saving_a_checkpoint_does_not_hold_up_the_next_model_call():
+    class _SlowStore(FakeCheckpoints):
+        async def save(self, task_id, user_id, step, state):
+            await asyncio.sleep(0.3)
+            await super().save(task_id, user_id, step, state)
+
+    asked_at = []
+
+    async def answer():
+        asked_at.append(len(store.saved))
+        return _Resp(_final(GROUNDED, [{"span": "Titan Monitor", "source_id": "p1"}]))
+
+    store = _SlowStore()
+    res = await _loop(ScriptedLLM([_tool("rag_search", query="monitor"), answer]), checkpoints=store).execute(_task())
+    assert res.status == "success" and asked_at == [0]
+    await asyncio.sleep(0.4)
+    assert [s["step"] for s in store.saved] == [1] and len(store.saved[0]["state"]["memory"]) == 1

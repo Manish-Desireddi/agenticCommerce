@@ -23,8 +23,10 @@ The Agent Activity page and `/architecture/message-bus` show the caller's own st
 ## Free models (`core/model_rotation.py`)
 
 Every agent asks through `ask_model`. It ranks the free models OpenRouter lists by recent failures, size and speed, and
-moves to the next one when a model is busy, slow or gives something unusable. An unusable reply is sent back once with
-the reason. A visitor's own pick is retried but never swapped. The negotiator and the returns agent
+moves to the next one when a model is busy or gives something unusable. If a model hasn't answered after 8 s, a second one
+is asked as well and the first usable reply wins; at most two run at once. Speeds are kept in Redis
+(`core/model_health.py`), so a restart doesn't start from nothing. An unusable reply is sent back once with
+the reason. A visitor's own pick is retried but never swapped or raced. The negotiator and the returns agent
 start with whichever model last answered in the same request.
 
 If nothing works, `AgentUnavailable` becomes HTTP 424 with a message for the shopper. There is no scripted answer, no

@@ -47,6 +47,8 @@ The round comes from a server-side attempt counter, never from the client. An at
 
 **Resolution.** Claim text is screened before the model sees it. The model's proposal then goes through a statutory firewall that can lower amounts or flip an approval to rejection or review, and can never raise a payout. Timeouts, provider errors and schema failures land in `PENDING_REVIEW` with no payout.
 
+**Slow free models.** A stuck free model used to hold a shopper for up to 25 s before the next one was tried. `core/model_rotation.py` now asks a second model after 8 s and takes whichever usable reply comes first, never more than two at once. `core/model_health.py` keeps each model's recent speed in Redis, so a deploy or spin-down doesn't mean relearning which ones are quick. A visitor's own pick is never raced.
+
 **Free-quota budget.** The store shares one free OpenRouter account, about 50 requests a day. `core/model_budget.py` replays a cached reply only for the exact same prompt. Prompts include live tool results, so a changed price or stock level always reaches a model, and every cached reply passes the caller's own check again. It also gives each visitor and IP a daily share of live calls; cache hits and visitors using their own key don't count. A similar-prompt cache was rejected on purpose: "under 10k" and "under 15k" embed almost the same.
 
 **Payments.**

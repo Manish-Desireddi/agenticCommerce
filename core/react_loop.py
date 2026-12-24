@@ -8,11 +8,12 @@
 """
 from __future__ import annotations
 
+import asyncio
 import json
 import re
 import time
 import uuid
-from typing import Any, Awaitable, Callable, Dict, List, Optional
+from typing import Any, Awaitable, Callable, Dict, List, Optional, Set
 
 from pydantic import BaseModel, Field, ValidationError, model_validator
 
@@ -351,6 +352,7 @@ class UnifiedReActLoop(BaseAgent):
         self.max_steps = max_steps
         self.llm_timeout_s = llm_timeout_s
         self.total_budget_s = total_budget_s
+        self._saves: Set["asyncio.Task[None]"] = set()  # asyncio keeps only weak references to running tasks
 
     # ── lazily bound collaborators ─────────────────────────────────────────
     def _provider(self) -> Any:
@@ -375,6 +377,32 @@ class UnifiedReActLoop(BaseAgent):
             from core.cost_killswitch import cost_killswitch
             self._killswitch = cost_killswitch
         return self._killswitch
+
+    async def _profile(self, user_id: str, instruction: str) -> str:
+        try:
+            return await (self._profile_provider or _default_profile)(user_id, instruction)
+        except Exception as exc:
+            log_debug_telemetry("react_profile_context_skipped", {"error": type(exc).__name__})
+            return ""
+
+    async def _load_checkpoint(self, task_id: str) -> Optional[Dict[str, Any]]:
+        try:
+            return await self._store().load(task_id)
+        except Exception as exc:
+            log_debug_telemetry("react_checkpoint_resume_skipped", {"error": type(exc).__name__})
+            return None
+
+    def _save_checkpoint(self, task_id: str, user_id: str, step: int, state: Dict[str, Any]) -> None:
+        """Written while the model thinks. Loading takes the highest step, so saves may finish in any order."""
+        async def write() -> None:
+            try:
+                await self._store().save(task_id, user_id, step, state)
+            except Exception as exc:
+                log_debug_telemetry("react_checkpoint_persist_skipped", {"error": type(exc).__name__})
+
+        save = asyncio.create_task(write())
+        self._saves.add(save)
+        save.add_done_callback(self._saves.discard)
 
     # ── telemetry (never blocks the loop) ──────────────────────────────────
     async def _publish(self, user_id: str, payload: Dict[str, Any]) -> None:
@@ -455,14 +483,9 @@ class UnifiedReActLoop(BaseAgent):
         tools = self._server().executable_tool_schemas()
         tools_by_name = {t["name"]: t for t in tools}
 
-        provider = self._profile_provider or _default_profile
-        try:
-            profile_context = await provider(user_id, instruction)
-        except Exception as exc:
-            log_debug_telemetry("react_profile_context_skipped", {"error": type(exc).__name__})
-            profile_context = ""
-
-        kinds = await self._kinds_provider()
+        # Three independent lookups, each 1-2s from the API's region to the database, so they go out together.
+        profile_context, kinds, ckpt = await asyncio.gather(
+            self._profile(user_id, instruction), self._kinds_provider(), self._load_checkpoint(task.task_id))
 
         # Memory is restored only from the server-side checkpoint store, never from caller-supplied parameters
         # (those would be replayed to the model as trusted assistant turns).
@@ -471,7 +494,6 @@ class UnifiedReActLoop(BaseAgent):
         react_trace: List[Dict[str, Any]] = []
         resumed = 0
         try:
-            ckpt = await self._store().load(task.task_id)
             # A checkpoint holds the owner's tool results (orders, addresses), so it resumes only for that owner.
             if ckpt and str(ckpt.get("user_id") or "") != user_id:
                 log_debug_telemetry("react_checkpoint_owner_mismatch", {"task_id": task.task_id})
@@ -651,14 +673,13 @@ class UnifiedReActLoop(BaseAgent):
             react_trace.append(entry)
             steps_log.append({"tool": tool_name, "ok": outcome["ok"], "latency_ms": latency_ms, "why": decision.thought[:200]})
             memory.append({"agent_action_str": raw[:1500], "observation": obs_text})
-            try:
-                await self._store().save(task.task_id, user_id, iteration, {
-                    "step": iteration, "memory": memory, "react_trace": react_trace, "status": "in_progress",
-                    "evidence_texts": evidence_texts, "searched": searched, "evidence_ids": sorted(evidence_ids), "tool_calls": tool_calls,
-                    "recs": recs, "checkout": checkout_data, "gating_status": gating_status, "tool_nodes": tool_nodes,
-                })
-            except Exception as exc:
-                log_debug_telemetry("react_checkpoint_persist_skipped", {"error": type(exc).__name__})
+            # Lists are copied because the loop keeps appending to them while the save is in flight.
+            self._save_checkpoint(task.task_id, user_id, iteration, {
+                "step": iteration, "memory": list(memory), "react_trace": list(react_trace), "status": "in_progress",
+                "evidence_texts": list(evidence_texts), "searched": list(searched), "evidence_ids": sorted(evidence_ids),
+                "tool_calls": tool_calls, "recs": list(recs), "checkout": checkout_data, "gating_status": gating_status,
+                "tool_nodes": list(tool_nodes),
+            })
             await self._publish(user_id, {
                 "event": "tool_execution_end", "task_id": task.task_id, "tool": tool_name, "status": trace_status, "latency_ms": latency_ms,
                 # Shape the Agent Activity page lists: who called what, why, and how it went.

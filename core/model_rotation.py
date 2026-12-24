@@ -1,4 +1,5 @@
-"""Ask a free model for a usable answer, moving on to another free model when one is busy, slow or incoherent.
+"""Ask a free model for a usable answer, moving on to another free model when one is busy or incoherent and racing a
+second one when the first is slow.
 
 Every agent goes through `ask_model`. The caller supplies `parse`, which turns the reply into a value or raises
 `UnusableReply`; a reply only counts once it parses. A visitor's own model pick is honoured strictly: it is retried
@@ -28,12 +29,16 @@ from core.free_models import (
     supports_json_mode,
     usable_free_model,
 )
-from core import model_budget
+from core import model_budget, model_health
 from core.telemetry import log_debug_telemetry
 
 MIN_ATTEMPT_S = 1.0
 MAX_BUSY_WAIT_S = 12.0
 MIN_AFTER_WAIT_S = 6.0
+# Usable free models answer in about 5-15s and a stuck one hangs until its timeout. Asking a second model after this
+# long costs one request on slow turns only, and replaces a 25s wait with the quicker of the two.
+HEDGE_AFTER_S = 8.0
+MAX_PARALLEL_MODELS = 2
 MAX_SLOW_FAILURES = 4   # models that took time and failed; an instant "busy" refusal costs nothing, so those are not counted
 
 # The model that last answered in this request. An agent called as a tool starts with it instead of rediscovering, at
@@ -145,7 +150,8 @@ def _unwrap(exc: BaseException) -> BaseException:
 async def _candidates(own_key: bool) -> Tuple[List[str], bool]:
     if not own_key and daily_limit_remaining_s() > 0:
         raise AgentUnavailable("DAILY_LIMIT", daily_limit_remaining_s())
-    await get_free_models()  # cached for 10 minutes; keeps the last good list when OpenRouter is unreachable
+    # The catalog is cached for 10 minutes and keeps the last good list when OpenRouter is unreachable.
+    await asyncio.gather(get_free_models(), model_health.load_once())
     picked = usable_free_model(request_model_or_none())
     if picked:
         return [picked], True
@@ -229,23 +235,21 @@ async def _ask_once(
     deadline = start + budget_s
     models, picked = await _candidates(bool(custom_api_key))
     attempts: List[Dict[str, Any]] = []
-    last: BaseException = RuntimeError("no attempt")
-    slow_failures = 0
     free_at: Dict[str, float] = {}
 
-    for model_id in models:
+    async def try_model(model_id: str) -> Tuple[Any, str, Any]:
+        """(parsed value, raw reply, response), or the exception that ruled this model out."""
         conversation = list(messages)
+        last: Optional[BaseException] = None
         for try_no in range(2):
             remaining = deadline - time.perf_counter()
-            if remaining < MIN_ATTEMPT_S and attempts:
+            if last is not None and remaining < MIN_ATTEMPT_S:
                 break
             kwargs: Dict[str, Any] = {}
             if expects_json and supports_json_mode(model_id):
                 kwargs["response_format"] = {"type": "json_object"}
-            try:
-                await model_budget.charge_live_call(own_key=bool(custom_api_key))
-            except model_budget.QuotaExceeded as quota:
-                raise AgentUnavailable("USER_DAILY_LIMIT", quota.retry_after_s, picked, attempts) from quota
+            await model_budget.charge_live_call(own_key=bool(custom_api_key))
+            raw = ""
             t0 = time.perf_counter()
             try:
                 resp = await asyncio.wait_for(
@@ -261,13 +265,10 @@ async def _ask_once(
             except asyncio.CancelledError:
                 raise
             except Exception as raised:
-                exc = _unwrap(raised)
-                last = exc
+                last = exc = _unwrap(raised)
                 spent_ms = (time.perf_counter() - t0) * 1000.0
                 attempts.append({"model": model_id, "failure": _failure_code(exc), "ms": round(spent_ms)})
                 log_debug_telemetry("model_attempt_failed", {**attempts[-1], "detail": str(exc)[:160]})
-                if isinstance(exc, FreeModelRateLimited) and exc.daily_cap:
-                    raise AgentUnavailable("DAILY_LIMIT", exc.retry_after_s, picked, attempts) from exc
                 if isinstance(exc, FreeModelRateLimited):
                     free_at[model_id] = time.perf_counter() + max(exc.retry_after_s or 0.0, cooldown_remaining_s(model_id))
                 else:
@@ -282,19 +283,64 @@ async def _ask_once(
                     continue
                 break
             record_latency(model_id, (time.perf_counter() - t0) * 1000.0)
-            _answering_model.set(model_id)
-            profile = str(getattr(resp, "model_profile", "") or model_id)
-            key = _key_for(messages, {"temperature": temperature, "max_tokens": max_tokens, "expects_json": expects_json})
-            await model_budget.store_reply(key, raw, model_id, profile)
-            return ModelReply(
-                value=value, model_id=model_id, model_profile=profile,
-                latency_ms=(time.perf_counter() - start) * 1000.0,
-                token_usage=usage if isinstance(usage := getattr(resp, "token_usage", None), dict) else {}, attempts=attempts,
-                cache_key=key,
-            )
-        slow_failures += not isinstance(last, FreeModelRateLimited)
-        if deadline - time.perf_counter() < MIN_ATTEMPT_S or slow_failures >= MAX_SLOW_FAILURES:
-            break
+            return value, raw, resp
+        raise last if last is not None else TimeoutError()
+
+    waiting = list(models)
+    running: Dict["asyncio.Task[Tuple[Any, str, Any]]", Tuple[str, float]] = {}
+    last: BaseException = RuntimeError("no attempt")
+    stopped: Optional[AgentUnavailable] = None  # out of quota: start nothing new, but let a call already made finish
+    slow_failures = 0
+    try:
+        while True:
+            time_left = deadline - time.perf_counter()
+            can_start = bool(waiting) and stopped is None and slow_failures < MAX_SLOW_FAILURES and (
+                time_left >= MIN_ATTEMPT_S or not (attempts or running))
+            if can_start and len(running) < MAX_PARALLEL_MODELS:
+                model_id = waiting.pop(0)
+                running[asyncio.create_task(try_model(model_id))] = (model_id, time.perf_counter())
+                can_start = bool(waiting) and len(running) < MAX_PARALLEL_MODELS
+            if not running:
+                break
+            done, _ = await asyncio.wait(running, timeout=HEDGE_AFTER_S if can_start else None,
+                                         return_when=asyncio.FIRST_COMPLETED)
+            for task in done:
+                model_id, _ = running.pop(task)
+                error = task.exception()
+                if error is None:
+                    value, raw, resp = task.result()
+                    now = time.perf_counter()
+                    for other_id, began in running.values():
+                        if now - began >= HEDGE_AFTER_S:
+                            record_latency(other_id, (now - began) * 1000.0)
+                    _answering_model.set(model_id)
+                    profile = str(getattr(resp, "model_profile", "") or model_id)
+                    key = _key_for(messages, {"temperature": temperature, "max_tokens": max_tokens, "expects_json": expects_json})
+                    await model_budget.store_reply(key, raw, model_id, profile)
+                    return ModelReply(
+                        value=value, model_id=model_id, model_profile=profile, latency_ms=(time.perf_counter() - start) * 1000.0,
+                        token_usage=usage if isinstance(usage := getattr(resp, "token_usage", None), dict) else {},
+                        attempts=attempts, cache_key=key,
+                    )
+                if isinstance(error, model_budget.QuotaExceeded):
+                    stopped = AgentUnavailable("USER_DAILY_LIMIT", error.retry_after_s, picked, attempts)
+                    stopped.__cause__ = error
+                    continue
+                last = error
+                if isinstance(error, FreeModelRateLimited):
+                    if error.daily_cap:
+                        stopped = AgentUnavailable("DAILY_LIMIT", error.retry_after_s, picked, attempts)
+                        stopped.__cause__ = error
+                else:
+                    slow_failures += 1
+    finally:
+        for task in running:
+            if not task.cancel():
+                task.exception()  # finished in the same tick as the winner; read it so asyncio doesn't log it as lost
+        if attempts or running or waiting != models:
+            model_health.save_soon()
+    if stopped is not None:
+        raise stopped
 
     # When busy models outnumber broken ones, waiting is what helps, so that is the reason worth giving.
     busy = [a for a in attempts if a["failure"] == "MODEL_RATE_LIMITED"]

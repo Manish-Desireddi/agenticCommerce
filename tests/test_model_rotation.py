@@ -148,3 +148,95 @@ async def test_when_the_first_busy_model_frees_up_during_the_search_it_is_asked_
     monkeypatch.setattr(fm, "_catalog", [FreeModel(id=A, name="A", context_length=1, json_mode=True)])
     models = _Models(alpha=[FreeModelRateLimited(A, 0.0), '{"ok": 1}'])
     assert (await _ask(models, budget_s=8.0)).value == {"ok": 1}
+
+
+async def test_a_slow_model_is_raced_against_the_next_one(monkeypatch):
+    monkeypatch.setattr("core.model_rotation.HEDGE_AFTER_S", 0.05)
+    models = _Models(alpha=[3.0], beta=['{"ok": 1}'])
+    start = asyncio.get_running_loop().time()
+    reply = await _ask(models, attempt_timeout_s=4.0)
+    assert reply.model_id == B and asyncio.get_running_loop().time() - start < 1.0
+    assert ranked_models().index(B) < ranked_models().index(A), "the overtaken model drops behind the one that beat it"
+
+
+async def test_the_first_model_still_wins_when_it_answers_before_the_second(monkeypatch):
+    monkeypatch.setattr("core.model_rotation.HEDGE_AFTER_S", 0.05)
+
+    class _SlowButGood(_Models):
+        async def generate(self, messages, model_override, **kwargs):
+            self.calls.append((model_override, messages, kwargs))
+            await asyncio.sleep(0.15 if model_override == A else 2.0)
+            return _Resp('{"ok": 1}')
+
+    models = _SlowButGood()
+    assert (await _ask(models, attempt_timeout_s=3.0)).model_id == A
+    assert [c[0] for c in models.calls] == [A, B]
+
+
+async def test_at_most_two_models_run_at_once(monkeypatch):
+    monkeypatch.setattr("core.model_rotation.HEDGE_AFTER_S", 0.02)
+    running, peak = set(), []
+
+    class _Hangs(_Models):
+        async def generate(self, messages, model_override, **kwargs):
+            running.add(model_override)
+            peak.append(len(running))
+            try:
+                await asyncio.sleep(5)
+            finally:
+                running.discard(model_override)
+
+    with pytest.raises(AgentUnavailable):
+        await _ask(_Hangs(), budget_s=1.5, attempt_timeout_s=0.2)
+    assert max(peak) == 2 and not running
+
+
+async def test_a_visitors_pick_is_not_raced(monkeypatch):
+    monkeypatch.setattr("core.model_rotation.HEDGE_AFTER_S", 0.01)
+    token = requested_model.set(B)
+    try:
+        models = _Models(beta=[0.1, 0.1])
+        with pytest.raises(AgentUnavailable):
+            await _ask(models)
+    finally:
+        requested_model.reset(token)
+    assert {c[0] for c in models.calls} == {B}
+
+
+async def test_running_out_of_quota_on_the_second_model_leaves_the_first_running(monkeypatch):
+    from core import model_budget
+    monkeypatch.setattr("core.model_rotation.HEDGE_AFTER_S", 0.02)
+    charged = []
+
+    async def one_call_left(own_key):
+        charged.append(1)
+        if len(charged) > 1:
+            raise model_budget.QuotaExceeded("user", 60.0)
+
+    monkeypatch.setattr(model_budget, "charge_live_call", one_call_left)
+
+    class _Slow(_Models):
+        async def generate(self, messages, model_override, **kwargs):
+            await asyncio.sleep(0.15)
+            return _Resp('{"ok": 1}')
+
+    assert (await _ask(_Slow())).model_id == A and len(charged) == 2
+
+
+async def test_giving_up_on_the_request_stops_the_model_calls():
+    stopped = []
+
+    class _Hangs(_Models):
+        async def generate(self, messages, model_override, **kwargs):
+            try:
+                await asyncio.sleep(5)
+            except asyncio.CancelledError:
+                stopped.append(model_override)
+                raise
+
+    task = asyncio.create_task(_ask(_Hangs()))
+    await asyncio.sleep(0.05)
+    task.cancel()
+    with pytest.raises(asyncio.CancelledError):
+        await task
+    assert stopped == [A]

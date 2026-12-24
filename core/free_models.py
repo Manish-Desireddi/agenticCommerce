@@ -241,6 +241,7 @@ def fastest_recent_model(max_ms: Optional[float] = None) -> Optional[str]:
 # --- ranking for agents ----------------------------------------------------------------------------------------
 FAILURE_MEMORY_S = 600.0
 UNPROVEN_LATENCY_MS = 7000.0   # assumed until a model has answered, so proven fast models go first
+LATENCY_PRIOR_MAX_AGE_S = 86_400.0  # an observation this old still beats assuming nothing
 MIN_CAPABLE_PARAMS_B = 8.0     # smaller models rarely follow a multi-step tool protocol
 _SIZE_RE = re.compile(r"(?<![\d.])(\d+(?:\.\d+)?)b(?![a-z0-9])", re.IGNORECASE)
 _failures: Dict[str, List[float]] = {}
@@ -257,6 +258,36 @@ def _recent_failures(model_id: str) -> int:
     return sum(1 for t in _failures.get(model_id, []) if now - t < FAILURE_MEMORY_S)
 
 
+def _expected_latency_ms(model_id: str) -> float:
+    ms, age = _latency_ms.get(model_id), time.time() - _latency_at.get(model_id, 0.0)
+    if ms is None or age > LATENCY_PRIOR_MAX_AGE_S:
+        return UNPROVEN_LATENCY_MS
+    # A stale figure keeps its order but moves toward the guess, so a queue that has since cleared gets another chance.
+    return ms if age <= LATENCY_MAX_AGE_S else (ms + UNPROVEN_LATENCY_MS) / 2
+
+
+def health_snapshot() -> Dict[str, Any]:
+    now = time.time()
+    return {
+        "latency": {m: [round(ms, 1), at] for m, ms in _latency_ms.items()
+                    if now - (at := _latency_at.get(m, 0.0)) <= LATENCY_PRIOR_MAX_AGE_S},
+        "failures": {m: recent for m, ts in _failures.items() if (recent := [t for t in ts if now - t < FAILURE_MEMORY_S])},
+    }
+
+
+def restore_health(saved: Any) -> None:
+    """Merge a saved snapshot; anything this process has already observed is newer and wins."""
+    if not isinstance(saved, dict):
+        return
+    latency, failures = saved.get("latency"), saved.get("failures")
+    for model_id, entry in (latency.items() if isinstance(latency, dict) else ()):
+        if model_id not in _latency_ms and isinstance(entry, list) and len(entry) == 2 and all(isinstance(v, (int, float)) for v in entry):
+            _latency_ms[model_id], _latency_at[model_id] = float(entry[0]), float(entry[1])
+    for model_id, times in (failures.items() if isinstance(failures, dict) else ()):
+        if model_id not in _failures and isinstance(times, list):
+            _failures[model_id] = [float(t) for t in times if isinstance(t, (int, float))]
+
+
 def supports_json_mode(model_id: str) -> bool:
     canonical = canonical_model_id(model_id)
     known = next((m for m in _catalog if m.id == canonical), None)
@@ -269,9 +300,7 @@ def ranked_models() -> List[str]:
     def key(m: FreeModel):
         size = _SIZE_RE.search(m.id)
         too_small = bool(size and float(size.group(1)) < MIN_CAPABLE_PARAMS_B)
-        fresh = time.time() - _latency_at.get(m.id, 0.0) <= LATENCY_MAX_AGE_S
-        return (m.id == ROUTER_MODEL_ID, too_small, _recent_failures(m.id),
-                _latency_ms[m.id] if fresh and m.id in _latency_ms else UNPROVEN_LATENCY_MS, -m.context_length)
+        return (m.id == ROUTER_MODEL_ID, too_small, _recent_failures(m.id), _expected_latency_ms(m.id), -m.context_length)
     ordered = [m.id for m in sorted(_catalog, key=key)]
     return ordered or [ROUTER_MODEL_ID]
 

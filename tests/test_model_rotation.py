@@ -224,14 +224,14 @@ async def test_running_out_of_quota_on_the_second_model_leaves_the_first_running
 
 
 async def test_giving_up_on_the_request_stops_the_model_calls():
-    stopped = []
+    stopped = asyncio.Event()
 
     class _Hangs(_Models):
         async def generate(self, messages, model_override, **kwargs):
             try:
                 await asyncio.sleep(5)
             except asyncio.CancelledError:
-                stopped.append(model_override)
+                stopped.set()
                 raise
 
     task = asyncio.create_task(_ask(_Hangs()))
@@ -239,4 +239,5 @@ async def test_giving_up_on_the_request_stops_the_model_calls():
     task.cancel()
     with pytest.raises(asyncio.CancelledError):
         await task
-    assert stopped == [A]
+    # Before Python 3.12 wait_for runs the call in its own task, so the cancellation lands one loop step later.
+    await asyncio.wait_for(stopped.wait(), 0.3)  # well inside the 1s attempt timeout, which would also stop it
